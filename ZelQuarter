@@ -1,12 +1,14 @@
 --[[
-    ScriptMaster AutoFarm GUI
-    Delta Mobile Ready — Filter + Toggle On/Off
-    File yang dibutuhkan: MeleeStrikeRemote (Start + Hit)
+    ⚡ ZelQuarter AutoFarm Hub v2
+    Delta Mobile Ready — Filter • Teleport • Toggle On/Off
+    Remote: Remotes.MeleeStrikeRemote (Start + Hit)
 ]]
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService        = game:GetService("RunService")
+local TweenService      = game:GetService("TweenService")
+local UserInputService  = game:GetService("UserInputService")
 local LocalPlayer       = Players.LocalPlayer
 
 local Remotes      = ReplicatedStorage:WaitForChild("Remotes")
@@ -16,14 +18,16 @@ local MeleeRemote  = Remotes:WaitForChild("MeleeStrikeRemote")
 -- CONFIG
 -- ================================================================
 local CONFIG = {
-    HIT_INTERVAL  = 0.30,   -- jeda antar hit (detik)
-    MAX_DISTANCE  = 60,     -- jangkauan pencarian target (studs)
-    AUTO_START    = true,   -- kirim "Start" sebelum "Hit" (lebih aman)
-    TELEPORT_HIT  = false,  -- teleport ke target sebelum hit (hati-hati)
+    HIT_INTERVAL      = 0.30,   -- jeda antar serangan (detik)
+    MAX_DISTANCE      = 120,    -- jangkauan scan target (studs)
+    AUTO_START        = true,   -- kirim "Start" sebelum "Hit"
+    TELEPORT_ENABLED  = true,   -- default teleport ON (bisa di-toggle di GUI)
+    TELEPORT_OFFSET_Y = 3.2,    -- ketinggian di atas target
+    TELEPORT_REPL_WAIT= 0.06,   -- jeda singkat biar posisi ke-replicate ke server sebelum Hit
 }
 
 -- ================================================================
--- FILTER KATEGORI (kata kunci berdasarkan nama di MapHittables)
+-- FILTER KATEGORI
 -- ================================================================
 local Filters = {
     { name = "Kayu / Tree",  keywords = {"Tree","Oak","Pine","Birch","Maple","Trunk"}, enabled = false },
@@ -38,7 +42,7 @@ local Filters = {
 }
 
 -- ================================================================
--- GUI
+-- HELPER GUI
 -- ================================================================
 local function make(class, props)
     local o = Instance.new(class)
@@ -46,206 +50,285 @@ local function make(class, props)
     return o
 end
 
+local THEME = {
+    bg       = Color3.fromRGB(16, 18, 28),
+    header   = Color3.fromRGB(24, 28, 44),
+    panel    = Color3.fromRGB(20, 23, 36),
+    card     = Color3.fromRGB(34, 38, 56),
+    accent   = Color3.fromRGB(0, 195, 255),
+    purple   = Color3.fromRGB(130, 100, 255),
+    green    = Color3.fromRGB(40, 165, 85),
+    greenDk  = Color3.fromRGB(28, 120, 60),
+    red      = Color3.fromRGB(180, 55, 65),
+    amber    = Color3.fromRGB(230, 160, 40),
+    text     = Color3.fromRGB(240, 244, 255),
+    subtext  = Color3.fromRGB(160, 175, 210),
+    off      = Color3.fromRGB(55, 60, 82),
+}
+
+-- ================================================================
+-- BUILD GUI
+-- ================================================================
 local gui = make("ScreenGui", {
-    Name = "ScriptMasterFarm",
+    Name = "ZelQuarter_UI",
     ResetOnSpawn = false,
+    IgnoreGuiInset = true,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     Parent = LocalPlayer:WaitForChild("PlayerGui"),
 })
 
 local Main = make("Frame", {
-    Size = UDim2.new(0, 260, 0, 400),
-    Position = UDim2.new(0, 20, 0, 80),
-    BackgroundColor3 = Color3.fromRGB(28, 28, 38),
+    Name = "Main",
+    Size = UDim2.new(0, 284, 0, 448),
+    Position = UDim2.new(0, 16, 0, 70),
+    BackgroundColor3 = THEME.bg,
     BorderSizePixel = 0,
     Parent = gui,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = Main})
-make("UIStroke", {Color = Color3.fromRGB(70, 70, 90), Thickness = 1, Parent = Main})
+make("UICorner", {CornerRadius = UDim.new(0, 14), Parent = Main})
+local MainStroke = make("UIStroke", {
+    Color = THEME.accent,
+    Thickness = 1.2,
+    Transparency = 0.25,
+    Parent = Main,
+})
 
--- Title bar (draggable)
+-- Header
 local Title = make("Frame", {
-    Size = UDim2.new(1, 0, 0, 32),
-    BackgroundColor3 = Color3.fromRGB(45, 45, 62),
+    Size = UDim2.new(1, 0, 0, 52),
+    BackgroundColor3 = THEME.header,
     BorderSizePixel = 0,
     Parent = Main,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = Title})
+make("UICorner", {CornerRadius = UDim.new(0, 14), Parent = Title})
+-- Tutup sudut bawah header biar rata
+make("Frame", {
+    Size = UDim2.new(1, 0, 0, 14),
+    Position = UDim2.new(0, 0, 1, -14),
+    BackgroundColor3 = THEME.header,
+    BorderSizePixel = 0,
+    Parent = Title,
+})
+
 make("TextLabel", {
-    Size = UDim2.new(1, -40, 1, 0),
-    Position = UDim2.new(0, 12, 0, 0),
+    Size = UDim2.new(1, -46, 0, 26),
+    Position = UDim2.new(0, 14, 0, 6),
     BackgroundTransparency = 1,
-    Text = "⚡ ScriptMaster AutoFarm",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Text = "⚡ ZelQuarter",
+    TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
-    TextSize = 14,
+    TextSize = 17,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = Title,
+})
+make("TextLabel", {
+    Size = UDim2.new(1, -46, 0, 16),
+    Position = UDim2.new(0, 14, 0, 30),
+    BackgroundTransparency = 1,
+    Text = "Auto Farm & Teleport Hub",
+    TextColor3 = THEME.subtext,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     Parent = Title,
 })
 
 -- Minimize button
 local MinBtn = make("TextButton", {
-    Size = UDim2.new(0, 26, 0, 26),
-    Position = UDim2.new(1, -30, 0, 3),
-    BackgroundColor3 = Color3.fromRGB(80, 80, 100),
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(1, -36, 0, 12),
+    BackgroundColor3 = THEME.card,
     Text = "–",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
+    TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
     TextSize = 16,
     AutoButtonColor = true,
     Parent = Title,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = MinBtn})
+make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = MinBtn})
 
--- Toggle ALL / NONE buttons
-local AllOn = make("TextButton", {
-    Size = UDim2.new(0.5, -6, 0, 26),
-    Position = UDim2.new(0, 6, 0, 38),
-    BackgroundColor3 = Color3.fromRGB(35, 110, 60),
-    Text = "✔ PILIH SEMUA",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    Font = Enum.Font.GothamBold,
-    TextSize = 11,
+-- Baris tombol cepat: ALL ON | ALL OFF | TP ON
+local QuickBar = make("Frame", {
+    Size = UDim2.new(1, -20, 0, 28),
+    Position = UDim2.new(0, 10, 0, 62),
+    BackgroundTransparency = 1,
     Parent = Main,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = AllOn})
 
-local AllOff = make("TextButton", {
-    Size = UDim2.new(0.5, -6, 0, 26),
-    Position = UDim2.new(0.5, 0, 0, 38),
-    BackgroundColor3 = Color3.fromRGB(110, 40, 40),
-    Text = "✖ HAPUS SEMUA",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    Font = Enum.Font.GothamBold,
-    TextSize = 11,
-    Parent = Main,
-})
-make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = AllOff})
+local function quickBtn(text, posX, sizeX, color, parent)
+    local b = make("TextButton", {
+        Size = UDim2.new(sizeX, -4, 1, 0),
+        Position = UDim2.new(posX, 0, 0, 0),
+        BackgroundColor3 = color,
+        Text = text,
+        TextColor3 = THEME.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        AutoButtonColor = true,
+        Parent = parent,
+    })
+    make("UICorner", {CornerRadius = UDim.new(0, 7), Parent = b})
+    return b
+end
+
+local AllOn   = quickBtn("✔ ALL ON",  0,    0.34, THEME.greenDk, QuickBar)
+local AllOff  = quickBtn("✖ CLEAR",   0.34, 0.30, THEME.red, QuickBar)
+local TpBtn   = quickBtn("TP: ON",    0.64, 0.36, THEME.accent, QuickBar)
+TpBtn.TextColor3 = Color3.fromRGB(10, 20, 30)
 
 -- Filter list
 local List = make("ScrollingFrame", {
-    Size = UDim2.new(1, -12, 1, -140),
-    Position = UDim2.new(0, 6, 0, 70),
-    BackgroundColor3 = Color3.fromRGB(22, 22, 30),
+    Size = UDim2.new(1, -20, 1, -196),
+    Position = UDim2.new(0, 10, 0, 98),
+    BackgroundColor3 = THEME.panel,
     BorderSizePixel = 0,
-    ScrollBarThickness = 5,
-    CanvasSize = UDim2.new(0, 0, 0, #Filters * 32 + 8),
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = THEME.accent,
+    CanvasSize = UDim2.new(0, 0, 0, #Filters * 36 + 8),
     Parent = Main,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = List})
+make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = List})
 
 local buttons = {}
 for i, f in ipairs(Filters) do
     local btn = make("TextButton", {
-        Size = UDim2.new(1, -10, 0, 28),
-        Position = UDim2.new(0, 5, 0, (i - 1) * 32 + 4),
-        BackgroundColor3 = Color3.fromRGB(48, 48, 62),
-        Text = "○ " .. f.name,
-        TextColor3 = Color3.fromRGB(220, 220, 230),
-        Font = Enum.Font.Gotham,
+        Size = UDim2.new(1, -12, 0, 31),
+        Position = UDim2.new(0, 6, 0, (i - 1) * 36 + 5),
+        BackgroundColor3 = THEME.card,
+        Text = "○  " .. f.name,
+        TextColor3 = THEME.text,
+        Font = Enum.Font.GothamMedium,
         TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left,
+        AutoButtonColor = false,
         Parent = List,
     })
-    make("UICorner", {CornerRadius = UDim.new(0, 5), Parent = btn})
+    make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = btn})
+    make("UIPadding", {PaddingLeft = UDim.new(0, 10), Parent = btn})
 
     btn.MouseButton1Click:Connect(function()
         f.enabled = not f.enabled
-        btn.Text = (f.enabled and "● " or "○ ") .. f.name
-        btn.BackgroundColor3 = f.enabled
-            and Color3.fromRGB(35, 110, 60)
-            or  Color3.fromRGB(48, 48, 62)
+        btn.Text = (f.enabled and "●  " or "○  ") .. f.name
+        btn.BackgroundColor3 = f.enabled and THEME.greenDk or THEME.card
+        btn.TextColor3 = f.enabled and Color3.fromRGB(230, 255, 240) or THEME.text
     end)
     buttons[i] = btn
 end
 
--- Status label
+-- Status panel
 local Status = make("TextLabel", {
-    Size = UDim2.new(1, -12, 0, 18),
-    Position = UDim2.new(0, 6, 1, -76),
-    BackgroundTransparency = 1,
-    Text = "Filter: none | Target: 0",
-    TextColor3 = Color3.fromRGB(180, 200, 255),
-    Font = Enum.Font.Gotham,
-    TextSize = 11,
+    Size = UDim2.new(1, -20, 0, 38),
+    Position = UDim2.new(0, 10, 1, -96),
+    BackgroundColor3 = THEME.panel,
+    Text = "Target: —  |  Jarak: 0  |  Node: 0",
+    TextColor3 = THEME.subtext,
+    Font = Enum.Font.GothamMedium,
+    TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     Parent = Main,
 })
+make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = Status})
+make("UIPadding", {PaddingLeft = UDim.new(0, 10), Parent = Status})
 
--- Toggle ON/OFF button
+-- Tombol utama Farm
 local ToggleBtn = make("TextButton", {
-    Size = UDim2.new(1, -12, 0, 44),
-    Position = UDim2.new(0, 6, 1, -52),
-    BackgroundColor3 = Color3.fromRGB(90, 90, 105),
-    Text = "AUTO FARM: OFF",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Size = UDim2.new(1, -20, 0, 46),
+    Position = UDim2.new(0, 10, 1, -52),
+    BackgroundColor3 = THEME.off,
+    Text = "▶  START AUTO FARM",
+    TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
-    TextSize = 14,
+    TextSize = 13,
+    AutoButtonColor = true,
     Parent = Main,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = ToggleBtn})
+make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = ToggleBtn})
+local ToggleStroke = make("UIStroke", {
+    Color = THEME.accent,
+    Thickness = 1,
+    Transparency = 0.6,
+    Parent = ToggleBtn,
+})
 
 -- ================================================================
--- DRAG LOGIC
+-- DRAG LOGIC (Mobile & PC smooth)
 -- ================================================================
 do
-    local dragging, startPos, startInput = false, nil, nil
+    local dragging = false
+    local dragStart, startPos
+
     Title.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1
         or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging   = true
-            startInput = inp.Position
-            startPos   = Main.Position
-            inp.Changed:Connect(function()
-                if inp.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
+            dragging = true
+            dragStart = inp.Position
+            startPos = Main.Position
         end
     end)
-    Title.InputChanged:Connect(function(inp)
-        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement
-        or inp.UserInputType == Enum.UserInputType.Touch) then
-            local delta = inp.Position - startInput
+
+    UserInputService.InputChanged:Connect(function(inp)
+        if not dragging then return end
+        if inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch then
+            local delta = inp.Position - dragStart
             Main.Position = UDim2.new(
                 startPos.X.Scale, startPos.X.Offset + delta.X,
                 startPos.Y.Scale, startPos.Y.Offset + delta.Y
             )
         end
     end)
+
+    UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
 end
 
--- Minimize toggle
+-- Minimize
 local minimized = false
+local fullSize  = UDim2.new(0, 284, 0, 448)
+local miniSize  = UDim2.new(0, 284, 0, 52)
 MinBtn.MouseButton1Click:Connect(function()
     minimized = not minimized
-    Main.Size = minimized and UDim2.new(0, 260, 0, 32) or UDim2.new(0, 260, 0, 400)
+    Main.Size = minimized and miniSize or fullSize
     MinBtn.Text = minimized and "+" or "–"
 end)
 
--- Select all / clear
-AllOn.MouseButton1Click:Connect(function()
+-- Quick buttons
+local function setAll(state)
     for i, f in ipairs(Filters) do
-        f.enabled = true
-        buttons[i].Text = "● " .. f.name
-        buttons[i].BackgroundColor3 = Color3.fromRGB(35, 110, 60)
+        f.enabled = state
+        buttons[i].Text = (state and "●  " or "○  ") .. f.name
+        buttons[i].BackgroundColor3 = state and THEME.greenDk or THEME.card
+        buttons[i].TextColor3 = state and Color3.fromRGB(230, 255, 240) or THEME.text
     end
+end
+AllOn.MouseButton1Click:Connect(function() setAll(true) end)
+AllOff.MouseButton1Click:Connect(function() setAll(false) end)
+
+-- Toggle Teleport
+local function updateTpBtn()
+    local on = CONFIG.TELEPORT_ENABLED
+    TpBtn.Text = on and "TP: ON" or "TP: OFF"
+    TpBtn.BackgroundColor3 = on and THEME.accent or THEME.off
+    TpBtn.TextColor3 = on and Color3.fromRGB(10, 20, 30) or THEME.text
+end
+TpBtn.MouseButton1Click:Connect(function()
+    CONFIG.TELEPORT_ENABLED = not CONFIG.TELEPORT_ENABLED
+    updateTpBtn()
 end)
-AllOff.MouseButton1Click:Connect(function()
-    for i, f in ipairs(Filters) do
-        f.enabled = false
-        buttons[i].Text = "○ " .. f.name
-        buttons[i].BackgroundColor3 = Color3.fromRGB(48, 48, 62)
-    end
-end)
+updateTpBtn()
 
 -- ================================================================
--- FARM LOGIC
+-- FARM & TELEPORT LOGIC
 -- ================================================================
-local farming      = false
-local lastHit      = 0
-local stepCycle    = 0
-local lastFound    = 0
+local farming    = false
+local lastAttack = 0
+local stepCycle  = 0
+local lastScan   = 0
+local attacking  = false
 
 local function nameMatches(name, keywords)
     local low = string.lower(name)
@@ -270,30 +353,37 @@ local function activeFilterNames()
     for _, f in ipairs(Filters) do
         if f.enabled then table.insert(list, f.name) end
     end
-    return #list > 0 and table.concat(list, ",") or "none"
+    return #list > 0 and table.concat(list, ", ") or "none"
 end
 
--- Cari target terdekat. Return: objectHit, distance
+local function getPartPosition(obj)
+    if not obj then return nil end
+    if obj:IsA("BasePart") then return obj.Position end
+    local pp = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+    if pp then return pp.Position end
+    -- Coba cari descendant BasePart lain (misal StrikeTrunk)
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("BasePart") then return d.Position end
+    end
+    return nil
+end
+
 local function findNearestTarget()
     local mapH = workspace:FindFirstChild("MapHittables")
-    if not mapH then return nil, math.huge end
+    if not mapH then return nil, math.huge, 0 end
+
     local char = LocalPlayer.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
-    if not hrp then return nil, math.huge end
-    local myPos = hrp.Position
+    if not hrp then return nil, math.huge, 0 end
 
-    local best, bestDist = nil, CONFIG.MAX_DISTANCE
+    local myPos = hrp.Position
+    local best, bestDist, totalMatch = nil, CONFIG.MAX_DISTANCE, 0
+
     for _, obj in ipairs(mapH:GetChildren()) do
         if isEnabledMatch(obj.Name) then
-            -- Kalau model punya StrikeTrunk, itu yang dikirim (persis kayak call #10)
+            totalMatch += 1
             local hitTarget = obj:FindFirstChild("StrikeTrunk") or obj
-            local pos
-            if hitTarget:IsA("BasePart") then
-                pos = hitTarget.Position
-            else
-                local pp = hitTarget.PrimaryPart or hitTarget:FindFirstChildWhichIsA("BasePart")
-                if pp then pos = pp.Position end
-            end
+            local pos = getPartPosition(hitTarget)
             if pos then
                 local d = (pos - myPos).Magnitude
                 if d < bestDist then
@@ -302,66 +392,94 @@ local function findNearestTarget()
             end
         end
     end
-    return best, bestDist
+    return best, bestDist, totalMatch
 end
 
-local function fireAttack(target)
+local function teleportToTarget(target)
+    local char = LocalPlayer.Character
+    local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or not target then return false end
+
+    local pos = getPartPosition(target)
+    if not pos then return false end
+
+    -- Hentikan momentum biar nggak melayang/mental
+    pcall(function()
+        hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+    end)
+    -- Loncat ke atas target
+    hrp.CFrame = CFrame.new(pos + Vector3.new(0, CONFIG.TELEPORT_OFFSET_Y, 0), pos)
+    return true
+end
+
+local function fireMelee(target)
     if not target then return end
 
     if CONFIG.AUTO_START then
         stepCycle = (stepCycle % 4) + 1
+        pcall(function()
+            MeleeRemote:FireServer(table.unpack({
+                [1] = "Start",
+                [2] = "Sword",
+                [3] = { Release = 0.175, Step = stepCycle, Steps = 4 },
+            }))
+        end)
+    end
+
+    pcall(function()
         MeleeRemote:FireServer(table.unpack({
-            [1] = "Start",
-            [2] = "Sword",
-            [3] = { Release = 0.175, Step = stepCycle, Steps = 4 },
+            [1] = "Hit",
+            [2] = { [1] = target },
         }))
-    end
-
-    MeleeRemote:FireServer(table.unpack({
-        [1] = "Hit",
-        [2] = { [1] = target },
-    }))
-
-    if CONFIG.TELEPORT_HIT then
-        local char = LocalPlayer.Character
-        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp and target:IsA("BasePart") then
-            hrp.CFrame = CFrame.new(target.Position + Vector3.new(0, 3, 0))
-        end
-    end
+    end)
 end
 
--- Toggle button
+local function doAttack(target)
+    if attacking or not target then return end
+    attacking = true
+
+    task.spawn(function()
+        if CONFIG.TELEPORT_ENABLED then
+            teleportToTarget(target)
+            task.wait(CONFIG.TELEPORT_REPL_WAIT)
+        end
+        fireMelee(target)
+        attacking = false
+    end)
+end
+
+-- Toggle utama
 ToggleBtn.MouseButton1Click:Connect(function()
     farming = not farming
-    ToggleBtn.Text = "AUTO FARM: " .. (farming and "ON" or "OFF")
-    ToggleBtn.BackgroundColor3 = farming
-        and Color3.fromRGB(35, 130, 65)
-        or  Color3.fromRGB(90, 90, 105)
+    ToggleBtn.Text = farming and "■  STOP AUTO FARM" or "▶  START AUTO FARM"
+    ToggleBtn.BackgroundColor3 = farming and THEME.green or THEME.off
+    ToggleStroke.Transparency = farming and 0.1 or 0.6
+    ToggleStroke.Color = farming and Color3.fromRGB(120, 255, 180) or THEME.accent
 end)
 
--- Heartbeat loop
+-- Main loop
 RunService.Heartbeat:Connect(function()
-    -- Update status tiap ~0.4 detik
-    if tick() - lastFound > 0.4 then
-        lastFound = tick()
-        local t, d = findNearestTarget()
+    -- Update status ~3x per detik
+    if tick() - lastScan > 0.35 then
+        lastScan = tick()
+        local t, d, count = findNearestTarget()
         Status.Text = string.format(
-            "Filter: %s | Target: %s | Jarak: %.0f",
-            activeFilterNames(),
-            t and t.Parent.Name or "—",
-            d ~= math.huge and d or 0
+            "🎯 %s  |  📏 %.0f  |  🌿 %d node  |  %s",
+            t and (t.Parent and t.Parent.Name or t.Name) or "—",
+            d ~= math.huge and d or 0,
+            count,
+            CONFIG.TELEPORT_ENABLED and "TP ON" or "TP OFF"
         )
     end
 
-    if not farming then return end
-    if tick() - lastHit < CONFIG.HIT_INTERVAL then return end
-    lastHit = tick()
+    if not farming or attacking then return end
+    if tick() - lastAttack < CONFIG.HIT_INTERVAL then return end
+    lastAttack = tick()
 
     local target = findNearestTarget()
     if target then
-        fireAttack(target)
+        doAttack(target)
     end
 end)
 
-print("[ScriptMaster] AutoFarm GUI loaded ✅")
+print("[ZelQuarter] AutoFarm Hub v2 Loaded ✅")
