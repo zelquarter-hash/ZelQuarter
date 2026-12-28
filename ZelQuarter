@@ -1,7 +1,7 @@
 --[[
-    ⚡ ZelQuarter AutoFarm Hub v3
-    Delta Mobile Ready — Filter • Teleport • Ring/Bullet Timing Sync
-    Remote: Remotes.MeleeStrikeRemote (Start + Hit)
+    ⚡ ZelQuarter AutoFarm Hub v5
+    Ring Mode (Tree/Stone) vs Direct Hit Mode (Bush/Forage)
+    Safe Side Teleport + Ground Raycast
 ]]
 
 local Players           = game:GetService("Players")
@@ -17,41 +17,48 @@ local MeleeRemote  = Remotes:WaitForChild("MeleeStrikeRemote")
 -- CONFIG
 -- ================================================================
 local CONFIG = {
-    HIT_INTERVAL       = 0.32,
-    MAX_DISTANCE       = 150,
-    AUTO_START         = true,
-    TELEPORT_ENABLED   = true,
-    TELEPORT_OFFSET_Y  = 2.8,
-    TELEPORT_REPL_WAIT = 0.05,
+    HIT_INTERVAL        = 0.30,
+    DIRECT_HIT_INTERVAL = 0.22, -- bush/forage lebih cepat karena no ring
+    MAX_DISTANCE        = 150,
+    AUTO_START          = true,
+    TELEPORT_ENABLED    = true,
 
-    -- RING / BULLET SYNC
-    RING_SYNC_ENABLED  = true,
-    RING_RELEASE_TIME  = 0.175, -- default release window dari MeleeStrikeRemote
-    RING_EXTRA_DELAY   = 0.02,  -- delay tambahan sebelum Hit
+    -- SAFE TELEPORT
+    TP_SIDE_OFFSET      = 4.5,
+    TP_BUSH_OFFSET      = 3.2,
+    TP_MIN_DIST_TO_TP   = 12,
+    TP_GROUND_LIFT      = 3.0,
+    TP_MAX_DROP         = 25,
+    TELEPORT_REPL_WAIT  = 0.06,
+
+    -- RING SYNC (HANYA Tree & Stone/Ore)
+    RING_SYNC_ENABLED   = true,
+    RING_RELEASE_TIME   = 0.175,
+    RING_EXTRA_DELAY    = 0.02,
+    RING_KEYWORDS       = {"Tree","Oak","Pine","Birch","Maple","Trunk","Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"},
     RING_NAMES = {
         "Ring","Circle","Bullet","Reticle","Aim","Indicator",
         "Hitbox","Target","Timing","Pulse","Sphere","Orb"
     },
-    DEBUG_SCAN = false, -- true kalau mau lihat nama object ring di console
 }
 
 -- ================================================================
--- FILTER KATEGORI
+-- FILTER
 -- ================================================================
 local Filters = {
-    { name = "Kayu / Tree",  keywords = {"Tree","Oak","Pine","Birch","Maple","Trunk"}, enabled = false },
-    { name = "Bush",         keywords = {"Bush"},                                       enabled = false },
-    { name = "Berry",        keywords = {"Berry"},                                      enabled = false },
-    { name = "Stone / Ore",  keywords = {"Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"}, enabled = false },
-    { name = "Herbs",        keywords = {"Herb"},                                       enabled = false },
-    { name = "Fiber",        keywords = {"Fiber"},                                      enabled = false },
-    { name = "Apple",        keywords = {"Apple"},                                      enabled = false },
-    { name = "Mushroom",     keywords = {"Mushroom","Shroom"},                          enabled = false },
-    { name = "ALL (Semua)",  keywords = {"_"},   enabled = false, isAll = true },
+    { name = "Kayu / Tree",  keywords = {"Tree","Oak","Pine","Birch","Maple","Trunk"}, enabled = false, mode = "ring" },
+    { name = "Bush",         keywords = {"Bush"},                                       enabled = false, mode = "direct" },
+    { name = "Berry",        keywords = {"Berry"},                                      enabled = false, mode = "direct" },
+    { name = "Stone / Ore",  keywords = {"Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"}, enabled = false, mode = "ring" },
+    { name = "Herbs",        keywords = {"Herb"},                                       enabled = false, mode = "direct" },
+    { name = "Fiber",        keywords = {"Fiber"},                                      enabled = false, mode = "direct" },
+    { name = "Apple",        keywords = {"Apple"},                                      enabled = false, mode = "direct" },
+    { name = "Mushroom",     keywords = {"Mushroom","Shroom"},                          enabled = false, mode = "direct" },
+    { name = "ALL (Semua)",  keywords = {"_"},   enabled = false, mode = "auto" },
 }
 
 -- ================================================================
--- THEME & HELPER GUI
+-- THEME & MAKE
 -- ================================================================
 local function make(class, props)
     local o = Instance.new(class)
@@ -94,11 +101,8 @@ local Main = make("Frame", {
     Parent = gui,
 })
 make("UICorner", {CornerRadius = UDim.new(0, 14), Parent = Main})
-local MainStroke = make("UIStroke", {
-    Color = THEME.accent, Thickness = 1.2, Transparency = 0.25, Parent = Main,
-})
+make("UIStroke", {Color = THEME.accent, Thickness = 1.2, Transparency = 0.25, Parent = Main})
 
--- Header
 local Title = make("Frame", {
     Size = UDim2.new(1, 0, 0, 52),
     BackgroundColor3 = THEME.header,
@@ -118,7 +122,7 @@ make("TextLabel", {
     Size = UDim2.new(1, -46, 0, 26),
     Position = UDim2.new(0, 14, 0, 6),
     BackgroundTransparency = 1,
-    Text = "⚡ ZelQuarter v3",
+    Text = "⚡ ZelQuarter v5",
     TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
     TextSize = 17,
@@ -129,7 +133,7 @@ make("TextLabel", {
     Size = UDim2.new(1, -46, 0, 16),
     Position = UDim2.new(0, 14, 0, 30),
     BackgroundTransparency = 1,
-    Text = "Auto Farm • TP • Ring / Bullet Sync",
+    Text = "Ring Mode (Tree/Stone) • Direct (Bush)",
     TextColor3 = THEME.subtext,
     Font = Enum.Font.Gotham,
     TextSize = 10,
@@ -149,7 +153,6 @@ local MinBtn = make("TextButton", {
 })
 make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = MinBtn})
 
--- Quick buttons (2 baris)
 local QuickBar1 = make("Frame", {
     Size = UDim2.new(1, -20, 0, 28),
     Position = UDim2.new(0, 10, 0, 60),
@@ -183,10 +186,9 @@ local AllOff = quickBtn("✖ CLEAR",   0.34, 0.30, THEME.red,     QuickBar1)
 local TpBtn  = quickBtn("TP: ON",    0.64, 0.36, THEME.accent,  QuickBar1)
 TpBtn.TextColor3 = Color3.fromRGB(10, 20, 30)
 
-local RingBtn = quickBtn("RING SYNC: ON", 0, 0.64, THEME.greenDk, QuickBar2)
-local ScanBtn = quickBtn("SCAN RING",     0.64, 0.36, THEME.amber, QuickBar2)
+local RingBtn = quickBtn("RING: ON", 0, 0.50, THEME.greenDk, QuickBar2)
+local ScanBtn = quickBtn("SCAN RING", 0.50, 0.50, THEME.amber, QuickBar2)
 
--- Filter list
 local List = make("ScrollingFrame", {
     Size = UDim2.new(1, -20, 1, -228),
     Position = UDim2.new(0, 10, 0, 128),
@@ -201,11 +203,12 @@ make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = List})
 
 local buttons = {}
 for i, f in ipairs(Filters) do
+    local tag = f.mode == "ring" and " [R]" or (f.mode == "direct" and " [D]" or " [A]")
     local btn = make("TextButton", {
         Size = UDim2.new(1, -12, 0, 31),
         Position = UDim2.new(0, 6, 0, (i - 1) * 36 + 5),
         BackgroundColor3 = THEME.card,
-        Text = "○  " .. f.name,
+        Text = "○  " .. f.name .. tag,
         TextColor3 = THEME.text,
         Font = Enum.Font.GothamMedium,
         TextSize = 12,
@@ -217,19 +220,18 @@ for i, f in ipairs(Filters) do
 
     btn.MouseButton1Click:Connect(function()
         f.enabled = not f.enabled
-        btn.Text = (f.enabled and "●  " or "○  ") .. f.name
+        btn.Text = (f.enabled and "●  " or "○  ") .. f.name .. tag
         btn.BackgroundColor3 = f.enabled and THEME.greenDk or THEME.card
         btn.TextColor3 = f.enabled and Color3.fromRGB(230, 255, 240) or THEME.text
     end)
     buttons[i] = btn
 end
 
--- Status
 local Status = make("TextLabel", {
     Size = UDim2.new(1, -20, 0, 42),
     Position = UDim2.new(0, 10, 1, -104),
     BackgroundColor3 = THEME.panel,
-    Text = "Target: — | Jarak: 0 | Ring: —",
+    Text = "Target: — | Mode: — | Jarak: 0",
     TextColor3 = THEME.subtext,
     Font = Enum.Font.GothamMedium,
     TextSize = 10,
@@ -240,7 +242,6 @@ local Status = make("TextLabel", {
 make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = Status})
 make("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 6), Parent = Status})
 
--- Main Toggle
 local ToggleBtn = make("TextButton", {
     Size = UDim2.new(1, -20, 0, 46),
     Position = UDim2.new(0, 10, 1, -54),
@@ -257,7 +258,7 @@ local ToggleStroke = make("UIStroke", {
 })
 
 -- ================================================================
--- DRAG LOGIC
+-- DRAG
 -- ================================================================
 do
     local dragging = false
@@ -301,11 +302,11 @@ MinBtn.MouseButton1Click:Connect(function()
     MinBtn.Text = minimized and "+" or "–"
 end)
 
--- Quick toggles
 local function setAll(state)
     for i, f in ipairs(Filters) do
         f.enabled = state
-        buttons[i].Text = (state and "●  " or "○  ") .. f.name
+        local tag = f.mode == "ring" and " [R]" or (f.mode == "direct" and " [D]" or " [A]")
+        buttons[i].Text = (state and "●  " or "○  ") .. f.name .. tag
         buttons[i].BackgroundColor3 = state and THEME.greenDk or THEME.card
         buttons[i].TextColor3 = state and Color3.fromRGB(230, 255, 240) or THEME.text
     end
@@ -327,7 +328,7 @@ updateTpBtn()
 
 local function updateRingBtn()
     local on = CONFIG.RING_SYNC_ENABLED
-    RingBtn.Text = on and "RING SYNC: ON" or "RING SYNC: OFF"
+    RingBtn.Text = on and "RING: ON" or "RING: OFF"
     RingBtn.BackgroundColor3 = on and THEME.greenDk or THEME.off
 end
 RingBtn.MouseButton1Click:Connect(function()
@@ -337,68 +338,8 @@ end)
 updateRingBtn()
 
 -- ================================================================
--- RING / BULLET SCANNER + SYNC
+-- UTIL
 -- ================================================================
-local function matchesRingName(name)
-    local low = string.lower(name)
-    for _, kw in ipairs(CONFIG.RING_NAMES) do
-        if string.find(low, string.lower(kw), 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-local function findActiveRing()
-    -- 1) Scan Workspace
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") or obj:IsA("BillboardGui") or obj:IsA("ImageLabel") or obj:IsA("Frame") then
-            if matchesRingName(obj.Name) then
-                if obj:IsA("BasePart") then
-                    return obj, obj.Position, "Workspace"
-                else
-                    -- GUI indicator, coba ambil posisi parent part / adornee
-                    local ad = obj.Adornee or obj.Parent
-                    if ad and ad:IsA("BasePart") then
-                        return obj, ad.Position, "GUI"
-                    end
-                end
-            end
-        end
-    end
-    -- 2) Scan PlayerGui
-    local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    if pg then
-        for _, obj in ipairs(pg:GetDescendants()) do
-            if matchesRingName(obj.Name) then
-                return obj, nil, "PlayerGui"
-            end
-        end
-    end
-    return nil, nil, "—"
-end
-
-ScanBtn.MouseButton1Click:Connect(function()
-    local ring, pos, loc = findActiveRing()
-    if ring then
-        print("[ZelQuarter SCAN] Ketemu ring:", ring:GetFullName(), "| Lokasi:", loc,
-              "| Posisi:", pos and tostring(pos) or "GUI")
-        Status.Text = "Ring: " .. ring.Name .. " (" .. loc .. ")"
-    else
-        print("[ZelQuarter SCAN] Ring tidak ketemu — coba Start dulu lalu scan lagi.")
-        Status.Text = "Ring: tidak ketemu"
-    end
-end)
-
--- ================================================================
--- TARGET LOGIC
--- ================================================================
-local farming    = false
-local lastAttack = 0
-local stepCycle  = 0
-local lastScan   = 0
-local attacking  = false
-
 local function nameMatches(name, keywords)
     local low = string.lower(name)
     for _, kw in ipairs(keywords) do
@@ -417,15 +358,27 @@ local function isEnabledMatch(name)
     return false
 end
 
-local function getPartPosition(obj)
-    if not obj then return nil end
-    if obj:IsA("BasePart") then return obj.Position end
-    local pp = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-    if pp then return pp.Position end
-    for _, d in ipairs(obj:GetDescendants()) do
-        if d:IsA("BasePart") then return d.Position end
+local function isRingTarget(fullName)
+    return nameMatches(fullName, CONFIG.RING_KEYWORDS)
+end
+
+local function getTargetInfo(target)
+    if not target then return nil, 3 end
+    if target:IsA("BasePart") then
+        return target.Position, math.max(target.Size.X, target.Size.Z) * 0.5
     end
-    return nil
+    local ok, cf, size = pcall(function()
+        return target:GetBoundingBox()
+    end)
+    if ok and cf and size then
+        return cf.Position, math.max(size.X, size.Z) * 0.5
+    end
+    local pos = target.PrimaryPart and target.PrimaryPart.Position
+    if not pos then
+        local p = target:FindFirstChildWhichIsA("BasePart", true)
+        pos = p and p.Position
+    end
+    return pos, 3
 end
 
 local function findNearestTarget()
@@ -434,6 +387,7 @@ local function findNearestTarget()
     local char = LocalPlayer.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return nil, math.huge, 0 end
+
     local myPos = hrp.Position
     local best, bestDist, totalMatch = nil, CONFIG.MAX_DISTANCE, 0
 
@@ -441,7 +395,7 @@ local function findNearestTarget()
         if isEnabledMatch(obj.Name) then
             totalMatch += 1
             local hitTarget = obj:FindFirstChild("StrikeTrunk") or obj
-            local pos = getPartPosition(hitTarget)
+            local pos = getTargetInfo(hitTarget)
             if pos then
                 local d = (pos - myPos).Magnitude
                 if d < bestDist then
@@ -453,20 +407,103 @@ local function findNearestTarget()
     return best, bestDist, totalMatch
 end
 
-local function teleportToTarget(target, ringPos)
+local function stopPhysics(hrp)
+    if not hrp then return end
+    pcall(function()
+        hrp.AssemblyLinearVelocity  = Vector3.new(0, 0, 0)
+        hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+    end)
+end
+
+local function faceTarget(hrp, targetPos)
+    local flat = Vector3.new(targetPos.X, hrp.Position.Y, targetPos.Z)
+    if (flat - hrp.Position).Magnitude > 0.1 then
+        hrp.CFrame = CFrame.lookAt(hrp.Position, flat)
+    end
+end
+
+local function safeTeleportBeside(target, isRing)
     local char = LocalPlayer.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+    local hum  = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp or not target then return false end
 
-    local pos = ringPos or getPartPosition(target)
-    if not pos then return false end
+    local targetPos, radius = getTargetInfo(target)
+    if not targetPos then return false end
 
-    pcall(function()
-        hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-    end)
-    hrp.CFrame = CFrame.new(pos + Vector3.new(0, CONFIG.TELEPORT_OFFSET_Y, 0), pos)
+    local curDist = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z)
+                  -  Vector3.new(targetPos.X, 0, targetPos.Z)).Magnitude
+    if curDist <= CONFIG.TP_MIN_DIST_TO_TP then
+        faceTarget(hrp, targetPos)
+        return true
+    end
+
+    local dir = hrp.Position - targetPos
+    dir = Vector3.new(dir.X, 0, dir.Z)
+    if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, 1) end
+    dir = dir.Unit
+
+    local offset = isRing and CONFIG.TP_SIDE_OFFSET or CONFIG.TP_BUSH_OFFSET
+    local candidate = targetPos + dir * (radius + offset)
+
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = {char}
+
+    local origin = Vector3.new(candidate.X, targetPos.Y + 12, candidate.Z)
+    local ray = workspace:Raycast(origin, Vector3.new(0, -40, 0), rayParams)
+    if not ray then return false end
+
+    local groundY = ray.Position.Y
+    if math.abs(groundY - hrp.Position.Y) > CONFIG.TP_MAX_DROP then
+        return false
+    end
+
+    local standPos = Vector3.new(candidate.X, groundY + CONFIG.TP_GROUND_LIFT, candidate.Z)
+
+    if hum then pcall(function() hum.PlatformStand = false end) end
+    stopPhysics(hrp)
+    hrp.CFrame = CFrame.lookAt(standPos, Vector3.new(targetPos.X, standPos.Y, targetPos.Z))
+    stopPhysics(hrp)
     return true
 end
+
+-- ================================================================
+-- RING SCANNER (hanya info)
+-- ================================================================
+local function findActiveRing()
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") or obj:IsA("BillboardGui") or obj:IsA("ImageLabel") then
+            local low = string.lower(obj.Name)
+            for _, kw in ipairs(CONFIG.RING_NAMES) do
+                if string.find(low, string.lower(kw), 1, true) then
+                    return obj
+                end
+            end
+        end
+    end
+    return nil
+end
+
+ScanBtn.MouseButton1Click:Connect(function()
+    local ring = findActiveRing()
+    if ring then
+        print("[ZelQuarter SCAN] Ring:", ring:GetFullName())
+        Status.Text = "Ring: " .. ring.Name
+    else
+        print("[ZelQuarter SCAN] Ring tidak ketemu")
+        Status.Text = "Ring: tidak ketemu"
+    end
+end)
+
+-- ================================================================
+-- ATTACK LOGIC
+-- ================================================================
+local farming    = false
+local lastAttack = 0
+local stepCycle  = 0
+local lastScan   = 0
+local attacking  = false
 
 local function fireStart(step)
     pcall(function()
@@ -493,47 +530,35 @@ local function doAttack(target)
     attacking = true
 
     task.spawn(function()
-        local ring, ringPos, loc = nil, nil, "—"
+        local fullName = ((target.Parent and target.Parent.Name or "") .. " " .. target.Name)
+        local ringMode = isRingTarget(fullName) and CONFIG.RING_SYNC_ENABLED
 
-        -- 1) Teleport dulu kalau aktif
         if CONFIG.TELEPORT_ENABLED then
-            teleportToTarget(target, nil)
+            safeTeleportBeside(target, ringMode)
             task.wait(CONFIG.TELEPORT_REPL_WAIT)
         end
 
-        -- 2) Start + sync ring
-        if CONFIG.AUTO_START then
-            stepCycle = (stepCycle % 4) + 1
-            fireStart(stepCycle)
-        end
-
-        if CONFIG.RING_SYNC_ENABLED then
-            -- Tunggu beberapa frame biar ring muncul
-            local t0 = tick()
-            while tick() - t0 < 0.08 do
-                ring, ringPos, loc = findActiveRing()
-                if ring then break end
-                task.wait()
+        if ringMode then
+            -- POHON / BATU: pakai Start + tunggu Ring/Release + Hit
+            if CONFIG.AUTO_START then
+                stepCycle = (stepCycle % 4) + 1
+                fireStart(stepCycle)
             end
-
-            if ring and CONFIG.TELEPORT_ENABLED and ringPos then
-                teleportToTarget(target, ringPos)
-            end
-
-            -- Tunggu release timing (default 0.175s) + extra delay
             task.wait(CONFIG.RING_RELEASE_TIME + CONFIG.RING_EXTRA_DELAY)
         else
-            task.wait(0.03)
+            -- BUSH / FORAGE: langsung Hit tanpa Start dan tanpa nunggu ring
+            task.wait(0.02)
         end
 
-        -- 3) Hit
+        local char = LocalPlayer.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        local targetPos = getTargetInfo(target)
+        if hrp and targetPos then
+            faceTarget(hrp, targetPos)
+            stopPhysics(hrp)
+        end
+
         fireHit(target)
-
-        if CONFIG.DEBUG_SCAN then
-            print("[ZelQuarter] Hit target:", target:GetFullName(),
-                  "| Ring:", ring and ring:GetFullName() or "none")
-        end
-
         attacking = false
     end)
 end
@@ -546,29 +571,42 @@ ToggleBtn.MouseButton1Click:Connect(function()
     ToggleStroke.Color = farming and Color3.fromRGB(120, 255, 180) or THEME.accent
 end)
 
--- Main loop
 RunService.Heartbeat:Connect(function()
     if tick() - lastScan > 0.35 then
         lastScan = tick()
         local t, d, count = findNearestTarget()
-        local ring, _, loc = findActiveRing()
+        local fullName = t and (((t.Parent and t.Parent.Name or "") .. " " .. t.Name)) or ""
+        local modeTxt = "—"
+        if t then
+            modeTxt = (isRingTarget(fullName) and CONFIG.RING_SYNC_ENABLED) and "RING" or "DIRECT"
+        end
         Status.Text = string.format(
-            "🎯 %s | 📏 %.0f | 🌿 %d | Ring: %s",
+            "🎯 %s | %s | 📏 %.0f | 🌿 %d",
             t and (t.Parent and t.Parent.Name or t.Name) or "—",
+            modeTxt,
             d ~= math.huge and d or 0,
-            count,
-            ring and (ring.Name .. " (" .. loc .. ")") or "—"
+            count
         )
     end
 
     if not farming or attacking then return end
-    if tick() - lastAttack < CONFIG.HIT_INTERVAL then return end
+    local interval = CONFIG.HIT_INTERVAL
+
+    -- Kalau target sekarang direct (bush), pakai interval lebih cepat
+    local target = findNearestTarget()
+    if target then
+        local fullName = ((target.Parent and target.Parent.Name or "") .. " " .. target.Name)
+        if not isRingTarget(fullName) then
+            interval = CONFIG.DIRECT_HIT_INTERVAL
+        end
+    end
+
+    if tick() - lastAttack < interval then return end
     lastAttack = tick()
 
-    local target = findNearestTarget()
     if target then
         doAttack(target)
     end
 end)
 
-print("[ZelQuarter] AutoFarm Hub v3 (Ring Sync) Loaded ✅")
+print("[ZelQuarter] AutoFarm Hub v5 (Ring vs Direct) Loaded ✅")
