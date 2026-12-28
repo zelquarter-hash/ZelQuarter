@@ -1,7 +1,7 @@
 --[[
-    ⚡ ZelQuarter AutoFarm Hub v5
-    Ring Mode (Tree/Stone) vs Direct Hit Mode (Bush/Forage)
-    Safe Side Teleport + Ground Raycast
+    ⚡ ZelQuarter AutoFarm Hub v7
+    Filter Update: Bush(Herbs/Fiber) • Apple Tree • Berry/Grape/Straw
+    Sections: FARM • MOB (ESP + Directional) • SET
 ]]
 
 local Players           = game:GetService("Players")
@@ -10,51 +10,59 @@ local RunService        = game:GetService("RunService")
 local UserInputService  = game:GetService("UserInputService")
 local LocalPlayer       = Players.LocalPlayer
 
-local Remotes      = ReplicatedStorage:WaitForChild("Remotes")
-local MeleeRemote  = Remotes:WaitForChild("MeleeStrikeRemote")
+local Remotes     = ReplicatedStorage:WaitForChild("Remotes")
+local MeleeRemote = Remotes:WaitForChild("MeleeStrikeRemote")
 
 -- ================================================================
 -- CONFIG
 -- ================================================================
 local CONFIG = {
     HIT_INTERVAL        = 0.30,
-    DIRECT_HIT_INTERVAL = 0.22, -- bush/forage lebih cepat karena no ring
+    DIRECT_HIT_INTERVAL = 0.22,
     MAX_DISTANCE        = 150,
     AUTO_START          = true,
     TELEPORT_ENABLED    = true,
-
-    -- SAFE TELEPORT
     TP_SIDE_OFFSET      = 4.5,
     TP_BUSH_OFFSET      = 3.2,
     TP_MIN_DIST_TO_TP   = 12,
     TP_GROUND_LIFT      = 3.0,
     TP_MAX_DROP         = 25,
     TELEPORT_REPL_WAIT  = 0.06,
-
-    -- RING SYNC (HANYA Tree & Stone/Ore)
     RING_SYNC_ENABLED   = true,
     RING_RELEASE_TIME   = 0.175,
     RING_EXTRA_DELAY    = 0.02,
-    RING_KEYWORDS       = {"Tree","Oak","Pine","Birch","Maple","Trunk","Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"},
-    RING_NAMES = {
-        "Ring","Circle","Bullet","Reticle","Aim","Indicator",
-        "Hitbox","Target","Timing","Pulse","Sphere","Orb"
+
+    -- Target yang punya Ring Timing (Tree / Apple Tree / Stone)
+    RING_KEYWORDS       = {
+        "Tree","Oak","Pine","Birch","Maple","Trunk",
+        "Apple",
+        "Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"
     },
+
+    -- Mob
+    MOB_ATTACK_ENABLED  = false,
+    MOB_ESP_ENABLED     = false,
+    MOB_ATTACK_INTERVAL = 0.35,
+    MOB_SCAN_RADIUS     = 120,
+    MOB_ATTACK_OFFSET   = 5,
+    MOB_DIRECTION       = "Behind",
+    MOB_TELEPORT        = true,
+    MOB_NAMES           = {"ShadeWolf","Chicken","Hog","Pig","Mob","Enemy","Bandit","Wolf","Bear","Boar","Zombie","Skeleton","Goblin"},
 }
 
+local MOB_DIRECTIONS = {"Behind","Top","Bottom","Front","Left","Right"}
+
 -- ================================================================
--- FILTER
+-- FILTER RESOURCE (SUDAH DISESUAIKAN)
 -- ================================================================
 local Filters = {
-    { name = "Kayu / Tree",  keywords = {"Tree","Oak","Pine","Birch","Maple","Trunk"}, enabled = false, mode = "ring" },
-    { name = "Bush",         keywords = {"Bush"},                                       enabled = false, mode = "direct" },
-    { name = "Berry",        keywords = {"Berry"},                                      enabled = false, mode = "direct" },
-    { name = "Stone / Ore",  keywords = {"Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"}, enabled = false, mode = "ring" },
-    { name = "Herbs",        keywords = {"Herb"},                                       enabled = false, mode = "direct" },
-    { name = "Fiber",        keywords = {"Fiber"},                                      enabled = false, mode = "direct" },
-    { name = "Apple",        keywords = {"Apple"},                                      enabled = false, mode = "direct" },
-    { name = "Mushroom",     keywords = {"Mushroom","Shroom"},                          enabled = false, mode = "direct" },
-    { name = "ALL (Semua)",  keywords = {"_"},   enabled = false, mode = "auto" },
+    { name = "Kayu / Tree",        keywords = {"Tree","Oak","Pine","Birch","Maple","Trunk"}, enabled = false, mode = "ring" },
+    { name = "Apple Tree",         keywords = {"Apple"},                                      enabled = false, mode = "ring" },
+    { name = "Bush (Herbs/Fiber)", keywords = {"Bush"},                                       enabled = false, mode = "direct" },
+    { name = "Berry/Grape/Straw",  keywords = {"Berry","Grape","Strawberry"},                 enabled = false, mode = "direct" },
+    { name = "Stone / Ore",        keywords = {"Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"}, enabled = false, mode = "ring" },
+    { name = "Mushroom",           keywords = {"Mushroom","Shroom"},                          enabled = false, mode = "direct" },
+    { name = "ALL (Semua)",        keywords = {"_"},   enabled = false, mode = "auto" },
 }
 
 -- ================================================================
@@ -67,11 +75,12 @@ local function make(class, props)
 end
 
 local THEME = {
-    bg       = Color3.fromRGB(16, 18, 28),
+    bg       = Color3.fromRGB(14, 16, 26),
     header   = Color3.fromRGB(24, 28, 44),
     panel    = Color3.fromRGB(20, 23, 36),
     card     = Color3.fromRGB(34, 38, 56),
     accent   = Color3.fromRGB(0, 195, 255),
+    purple   = Color3.fromRGB(140, 110, 255),
     green    = Color3.fromRGB(40, 165, 85),
     greenDk  = Color3.fromRGB(28, 120, 60),
     red      = Color3.fromRGB(180, 55, 65),
@@ -82,7 +91,7 @@ local THEME = {
 }
 
 -- ================================================================
--- GUI
+-- ROOT GUI
 -- ================================================================
 local gui = make("ScreenGui", {
     Name = "ZelQuarter_UI",
@@ -93,9 +102,8 @@ local gui = make("ScreenGui", {
 })
 
 local Main = make("Frame", {
-    Name = "Main",
-    Size = UDim2.new(0, 292, 0, 480),
-    Position = UDim2.new(0, 16, 0, 60),
+    Size = UDim2.new(0, 320, 0, 520),
+    Position = UDim2.new(0, 12, 0, 55),
     BackgroundColor3 = THEME.bg,
     BorderSizePixel = 0,
     Parent = gui,
@@ -103,6 +111,7 @@ local Main = make("Frame", {
 make("UICorner", {CornerRadius = UDim.new(0, 14), Parent = Main})
 make("UIStroke", {Color = THEME.accent, Thickness = 1.2, Transparency = 0.25, Parent = Main})
 
+-- HEADER
 local Title = make("Frame", {
     Size = UDim2.new(1, 0, 0, 52),
     BackgroundColor3 = THEME.header,
@@ -117,12 +126,11 @@ make("Frame", {
     BorderSizePixel = 0,
     Parent = Title,
 })
-
 make("TextLabel", {
     Size = UDim2.new(1, -46, 0, 26),
     Position = UDim2.new(0, 14, 0, 6),
     BackgroundTransparency = 1,
-    Text = "⚡ ZelQuarter v5",
+    Text = "⚡ ZelQuarter v7",
     TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
     TextSize = 17,
@@ -133,14 +141,13 @@ make("TextLabel", {
     Size = UDim2.new(1, -46, 0, 16),
     Position = UDim2.new(0, 14, 0, 30),
     BackgroundTransparency = 1,
-    Text = "Ring Mode (Tree/Stone) • Direct (Bush)",
+    Text = "Farm • Mob ESP • Directional Attack",
     TextColor3 = THEME.subtext,
     Font = Enum.Font.Gotham,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     Parent = Title,
 })
-
 local MinBtn = make("TextButton", {
     Size = UDim2.new(0, 28, 0, 28),
     Position = UDim2.new(1, -36, 0, 12),
@@ -153,20 +160,79 @@ local MinBtn = make("TextButton", {
 })
 make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = MinBtn})
 
-local QuickBar1 = make("Frame", {
-    Size = UDim2.new(1, -20, 0, 28),
+-- TAB BAR
+local TabBar = make("Frame", {
+    Size = UDim2.new(1, -20, 0, 34),
     Position = UDim2.new(0, 10, 0, 60),
-    BackgroundTransparency = 1,
+    BackgroundColor3 = THEME.panel,
+    BorderSizePixel = 0,
     Parent = Main,
 })
-local QuickBar2 = make("Frame", {
-    Size = UDim2.new(1, -20, 0, 28),
-    Position = UDim2.new(0, 10, 0, 92),
+make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = TabBar})
+
+local Tabs = {}
+local ActiveTab = "FARM"
+
+local function makeTab(name, xPos)
+    local b = make("TextButton", {
+        Size = UDim2.new(0.333, -4, 1, -4),
+        Position = UDim2.new(xPos, 2, 0, 2),
+        BackgroundColor3 = THEME.card,
+        Text = name,
+        TextColor3 = THEME.subtext,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        Parent = TabBar,
+    })
+    make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = b})
+    Tabs[name] = b
+    return b
+end
+makeTab("FARM", 0)
+makeTab("MOB", 0.333)
+makeTab("SET", 0.666)
+
+local ContentHolder = make("Frame", {
+    Size = UDim2.new(1, -20, 1, -198),
+    Position = UDim2.new(0, 10, 0, 100),
     BackgroundTransparency = 1,
     Parent = Main,
 })
 
-local function quickBtn(text, posX, sizeX, color, parent)
+local FarmPage = make("Frame", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Visible = true,  Parent = ContentHolder})
+local MobPage  = make("Frame", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Visible = false, Parent = ContentHolder})
+local SetPage  = make("Frame", {Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Visible = false, Parent = ContentHolder})
+
+local function switchTab(name)
+    ActiveTab = name
+    FarmPage.Visible = (name == "FARM")
+    MobPage.Visible  = (name == "MOB")
+    SetPage.Visible  = (name == "SET")
+    for n, b in pairs(Tabs) do
+        if n == name then
+            b.BackgroundColor3 = THEME.accent
+            b.TextColor3 = Color3.fromRGB(10, 20, 30)
+        else
+            b.BackgroundColor3 = THEME.card
+            b.TextColor3 = THEME.subtext
+        end
+    end
+end
+for n, b in pairs(Tabs) do
+    b.MouseButton1Click:Connect(function() switchTab(n) end)
+end
+switchTab("FARM")
+
+-- ================================================================
+-- FARM PAGE
+-- ================================================================
+local QuickBar = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 26),
+    Position = UDim2.new(0, 0, 0, 0),
+    BackgroundTransparency = 1,
+    Parent = FarmPage,
+})
+local function miniBtn(text, posX, sizeX, color, parent)
     local b = make("TextButton", {
         Size = UDim2.new(sizeX, -4, 1, 0),
         Position = UDim2.new(posX, 0, 0, 0),
@@ -177,63 +243,289 @@ local function quickBtn(text, posX, sizeX, color, parent)
         TextSize = 10,
         Parent = parent,
     })
-    make("UICorner", {CornerRadius = UDim.new(0, 7), Parent = b})
+    make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = b})
     return b
 end
+local FarmAllOn  = miniBtn("✔ ALL",   0,    0.30, THEME.greenDk, QuickBar)
+local FarmAllOff = miniBtn("✖ CLEAR", 0.30, 0.30, THEME.red,     QuickBar)
+local FarmTpBtn  = miniBtn("TP: ON",  0.60, 0.40, THEME.accent,  QuickBar)
+FarmTpBtn.TextColor3 = Color3.fromRGB(10, 20, 30)
 
-local AllOn  = quickBtn("✔ ALL ON",  0,    0.34, THEME.greenDk, QuickBar1)
-local AllOff = quickBtn("✖ CLEAR",   0.34, 0.30, THEME.red,     QuickBar1)
-local TpBtn  = quickBtn("TP: ON",    0.64, 0.36, THEME.accent,  QuickBar1)
-TpBtn.TextColor3 = Color3.fromRGB(10, 20, 30)
-
-local RingBtn = quickBtn("RING: ON", 0, 0.50, THEME.greenDk, QuickBar2)
-local ScanBtn = quickBtn("SCAN RING", 0.50, 0.50, THEME.amber, QuickBar2)
-
-local List = make("ScrollingFrame", {
-    Size = UDim2.new(1, -20, 1, -228),
-    Position = UDim2.new(0, 10, 0, 128),
+local FarmList = make("ScrollingFrame", {
+    Size = UDim2.new(1, 0, 1, -32),
+    Position = UDim2.new(0, 0, 0, 32),
     BackgroundColor3 = THEME.panel,
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
     ScrollBarImageColor3 = THEME.accent,
-    CanvasSize = UDim2.new(0, 0, 0, #Filters * 36 + 8),
-    Parent = Main,
+    CanvasSize = UDim2.new(0, 0, 0, #Filters * 32 + 8),
+    Parent = FarmPage,
 })
-make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = List})
+make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = FarmList})
 
-local buttons = {}
+local fButtons = {}
 for i, f in ipairs(Filters) do
     local tag = f.mode == "ring" and " [R]" or (f.mode == "direct" and " [D]" or " [A]")
     local btn = make("TextButton", {
-        Size = UDim2.new(1, -12, 0, 31),
-        Position = UDim2.new(0, 6, 0, (i - 1) * 36 + 5),
+        Size = UDim2.new(1, -12, 0, 28),
+        Position = UDim2.new(0, 6, 0, (i - 1) * 32 + 4),
         BackgroundColor3 = THEME.card,
         Text = "○  " .. f.name .. tag,
         TextColor3 = THEME.text,
         Font = Enum.Font.GothamMedium,
-        TextSize = 12,
+        TextSize = 11,
         TextXAlignment = Enum.TextXAlignment.Left,
-        Parent = List,
+        Parent = FarmList,
     })
-    make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = btn})
-    make("UIPadding", {PaddingLeft = UDim.new(0, 10), Parent = btn})
-
+    make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = btn})
+    make("UIPadding", {PaddingLeft = UDim.new(0, 8), Parent = btn})
     btn.MouseButton1Click:Connect(function()
         f.enabled = not f.enabled
         btn.Text = (f.enabled and "●  " or "○  ") .. f.name .. tag
         btn.BackgroundColor3 = f.enabled and THEME.greenDk or THEME.card
-        btn.TextColor3 = f.enabled and Color3.fromRGB(230, 255, 240) or THEME.text
     end)
-    buttons[i] = btn
+    fButtons[i] = btn
+end
+local function setAllFilters(state)
+    for i, f in ipairs(Filters) do
+        f.enabled = state
+        local tag = f.mode == "ring" and " [R]" or (f.mode == "direct" and " [D]" or " [A]")
+        fButtons[i].Text = (state and "●  " or "○  ") .. f.name .. tag
+        fButtons[i].BackgroundColor3 = state and THEME.greenDk or THEME.card
+    end
+end
+FarmAllOn.MouseButton1Click:Connect(function() setAllFilters(true) end)
+FarmAllOff.MouseButton1Click:Connect(function() setAllFilters(false) end)
+
+local function updateFarmTpBtn()
+    local on = CONFIG.TELEPORT_ENABLED
+    FarmTpBtn.Text = on and "TP: ON" or "TP: OFF"
+    FarmTpBtn.BackgroundColor3 = on and THEME.accent or THEME.off
+    FarmTpBtn.TextColor3 = on and Color3.fromRGB(10, 20, 30) or THEME.text
+end
+FarmTpBtn.MouseButton1Click:Connect(function()
+    CONFIG.TELEPORT_ENABLED = not CONFIG.TELEPORT_ENABLED
+    updateFarmTpBtn()
+end)
+updateFarmTpBtn()
+
+-- ================================================================
+-- MOB PAGE
+-- ================================================================
+local MobRow1 = make("Frame", {Size = UDim2.new(1,0,0,30), Position = UDim2.new(0,0,0,0), BackgroundTransparency = 1, Parent = MobPage})
+local EspBtn    = miniBtn("ESP: OFF",    0,   0.5, THEME.off, MobRow1)
+local AttackBtn = miniBtn("ATTACK: OFF", 0.5, 0.5, THEME.off, MobRow1)
+
+local MobRow2 = make("Frame", {Size = UDim2.new(1,0,0,30), Position = UDim2.new(0,0,0,38), BackgroundTransparency = 1, Parent = MobPage})
+local DirBtn   = miniBtn("DIR: Behind", 0,    0.66, THEME.purple, MobRow2)
+local MobTpBtn = miniBtn("TP: ON",      0.66, 0.34, THEME.accent, MobRow2)
+MobTpBtn.TextColor3 = Color3.fromRGB(10, 20, 30)
+
+local MobInfo = make("Frame", {
+    Size = UDim2.new(1, 0, 1, -78),
+    Position = UDim2.new(0, 0, 0, 76),
+    BackgroundColor3 = THEME.panel,
+    BorderSizePixel = 0,
+    Parent = MobPage,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = MobInfo})
+make("TextLabel", {
+    Size = UDim2.new(1, -16, 0, 20),
+    Position = UDim2.new(0, 8, 0, 8),
+    BackgroundTransparency = 1,
+    Text = "🎯 MOB SCANNER",
+    TextColor3 = THEME.accent,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = MobInfo,
+})
+local MobInfoText = make("TextLabel", {
+    Size = UDim2.new(1, -16, 1, -36),
+    Position = UDim2.new(0, 8, 0, 28),
+    BackgroundTransparency = 1,
+    Text = "Mob terdeteksi: 0\nTarget: —",
+    TextColor3 = THEME.text,
+    Font = Enum.Font.Code,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextWrapped = true,
+    Parent = MobInfo,
+})
+
+local function clearESP()
+    for model, data in pairs(ESP) do
+        if data.hl then data.hl:Destroy() end
+        if data.bill then data.bill:Destroy() end
+    end
+    ESP = {}
+end
+ESP = ESP or {}
+
+local function updateEspBtn()
+    EspBtn.Text = CONFIG.MOB_ESP_ENABLED and "ESP: ON" or "ESP: OFF"
+    EspBtn.BackgroundColor3 = CONFIG.MOB_ESP_ENABLED and THEME.greenDk or THEME.off
+end
+EspBtn.MouseButton1Click:Connect(function()
+    CONFIG.MOB_ESP_ENABLED = not CONFIG.MOB_ESP_ENABLED
+    updateEspBtn()
+    if not CONFIG.MOB_ESP_ENABLED then clearESP() end
+end)
+updateEspBtn()
+
+local function updateAttackBtn()
+    AttackBtn.Text = CONFIG.MOB_ATTACK_ENABLED and "ATTACK: ON" or "ATTACK: OFF"
+    AttackBtn.BackgroundColor3 = CONFIG.MOB_ATTACK_ENABLED and THEME.red or THEME.off
+end
+AttackBtn.MouseButton1Click:Connect(function()
+    CONFIG.MOB_ATTACK_ENABLED = not CONFIG.MOB_ATTACK_ENABLED
+    updateAttackBtn()
+end)
+updateAttackBtn()
+
+local function updateDirBtn()
+    DirBtn.Text = "DIR: " .. CONFIG.MOB_DIRECTION
+end
+DirBtn.MouseButton1Click:Connect(function()
+    local idx = 1
+    for i, d in ipairs(MOB_DIRECTIONS) do
+        if d == CONFIG.MOB_DIRECTION then idx = i break end
+    end
+    CONFIG.MOB_DIRECTION = MOB_DIRECTIONS[(idx % #MOB_DIRECTIONS) + 1]
+    updateDirBtn()
+end)
+updateDirBtn()
+
+local function updateMobTpBtn()
+    MobTpBtn.Text = CONFIG.MOB_TELEPORT and "TP: ON" or "TP: OFF"
+    MobTpBtn.BackgroundColor3 = CONFIG.MOB_TELEPORT and THEME.accent or THEME.off
+    MobTpBtn.TextColor3 = CONFIG.MOB_TELEPORT and Color3.fromRGB(10, 20, 30) or THEME.text
+end
+MobTpBtn.MouseButton1Click:Connect(function()
+    CONFIG.MOB_TELEPORT = not CONFIG.MOB_TELEPORT
+    updateMobTpBtn()
+end)
+updateMobTpBtn()
+
+-- ================================================================
+-- SET PAGE
+-- ================================================================
+local function makeSettingRow(parent, y, label, key, min, max, step)
+    local row = make("Frame", {
+        Size = UDim2.new(1, 0, 0, 32),
+        Position = UDim2.new(0, 0, 0, y),
+        BackgroundColor3 = THEME.panel,
+        BorderSizePixel = 0,
+        Parent = parent,
+    })
+    make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = row})
+    make("TextLabel", {
+        Size = UDim2.new(0.45, 0, 1, 0),
+        Position = UDim2.new(0, 8, 0, 0),
+        BackgroundTransparency = 1,
+        Text = label,
+        TextColor3 = THEME.subtext,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = row,
+    })
+    local valLabel = make("TextLabel", {
+        Size = UDim2.new(0.35, 0, 1, 0),
+        Position = UDim2.new(0.45, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Text = tostring(CONFIG[key]),
+        TextColor3 = THEME.text,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        Parent = row,
+    })
+    local minus = make("TextButton", {
+        Size = UDim2.new(0, 26, 0, 24),
+        Position = UDim2.new(1, -58, 0, 4),
+        BackgroundColor3 = THEME.red,
+        Text = "−",
+        TextColor3 = THEME.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        Parent = row,
+    })
+    make("UICorner", {CornerRadius = UDim.new(0, 5), Parent = minus})
+    local plus = make("TextButton", {
+        Size = UDim2.new(0, 26, 0, 24),
+        Position = UDim2.new(1, -28, 0, 4),
+        BackgroundColor3 = THEME.greenDk,
+        Text = "+",
+        TextColor3 = THEME.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        Parent = row,
+    })
+    make("UICorner", {CornerRadius = UDim.new(0, 5), Parent = plus})
+    minus.MouseButton1Click:Connect(function()
+        CONFIG[key] = math.max(min, math.floor((CONFIG[key] - step) * 1000 + 0.5) / 1000)
+        valLabel.Text = tostring(CONFIG[key])
+    end)
+    plus.MouseButton1Click:Connect(function()
+        CONFIG[key] = math.min(max, math.floor((CONFIG[key] + step) * 1000 + 0.5) / 1000)
+        valLabel.Text = tostring(CONFIG[key])
+    end)
 end
 
+makeSettingRow(SetPage, 0,   "Hit Interval (farm)", "HIT_INTERVAL",        0.1,  2.0, 0.05)
+makeSettingRow(SetPage, 36,  "Direct Interval",     "DIRECT_HIT_INTERVAL", 0.1,  2.0, 0.05)
+makeSettingRow(SetPage, 72,  "Max Distance",        "MAX_DISTANCE",        20,   500, 10)
+makeSettingRow(SetPage, 108, "Mob Interval",        "MOB_ATTACK_INTERVAL", 0.1,  2.0, 0.05)
+makeSettingRow(SetPage, 144, "Mob Attack Offset",   "MOB_ATTACK_OFFSET",   2,    15,  1)
+makeSettingRow(SetPage, 180, "Mob Scan Radius",     "MOB_SCAN_RADIUS",     20,   500, 20)
+
+local RingRow = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 32),
+    Position = UDim2.new(0, 0, 0, 220),
+    BackgroundColor3 = THEME.panel,
+    BorderSizePixel = 0,
+    Parent = SetPage,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = RingRow})
+make("TextLabel", {
+    Size = UDim2.new(1, -100, 1, 0),
+    Position = UDim2.new(0, 8, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "Ring Sync (Tree/Apple/Stone)",
+    TextColor3 = THEME.subtext,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = RingRow,
+})
+local RingToggle = make("TextButton", {
+    Size = UDim2.new(0, 80, 0, 24),
+    Position = UDim2.new(1, -88, 0, 4),
+    BackgroundColor3 = CONFIG.RING_SYNC_ENABLED and THEME.greenDk or THEME.off,
+    Text = CONFIG.RING_SYNC_ENABLED and "ON" or "OFF",
+    TextColor3 = THEME.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    Parent = RingRow,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 5), Parent = RingToggle})
+RingToggle.MouseButton1Click:Connect(function()
+    CONFIG.RING_SYNC_ENABLED = not CONFIG.RING_SYNC_ENABLED
+    RingToggle.Text = CONFIG.RING_SYNC_ENABLED and "ON" or "OFF"
+    RingToggle.BackgroundColor3 = CONFIG.RING_SYNC_ENABLED and THEME.greenDk or THEME.off
+end)
+
+-- ================================================================
+-- BOTTOM STATUS & START BUTTON
+-- ================================================================
 local Status = make("TextLabel", {
     Size = UDim2.new(1, -20, 0, 42),
     Position = UDim2.new(0, 10, 1, -104),
     BackgroundColor3 = THEME.panel,
-    Text = "Target: — | Mode: — | Jarak: 0",
+    Text = "Ready.",
     TextColor3 = THEME.subtext,
-    Font = Enum.Font.GothamMedium,
+    Font = Enum.Font.Code,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextWrapped = true,
@@ -258,87 +550,175 @@ local ToggleStroke = make("UIStroke", {
 })
 
 -- ================================================================
--- DRAG
+-- DRAG & MINIMIZE
 -- ================================================================
 do
-    local dragging = false
-    local dragStart, startPos
-
+    local dragging, dragStart, startPos = false, nil, nil
     Title.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1
         or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging  = true
-            dragStart = inp.Position
-            startPos  = Main.Position
+            dragging = true; dragStart = inp.Position; startPos = Main.Position
         end
     end)
-
     UserInputService.InputChanged:Connect(function(inp)
         if not dragging then return end
         if inp.UserInputType == Enum.UserInputType.MouseMovement
         or inp.UserInputType == Enum.UserInputType.Touch then
             local delta = inp.Position - dragStart
-            Main.Position = UDim2.new(
-                startPos.X.Scale, startPos.X.Offset + delta.X,
-                startPos.Y.Scale, startPos.Y.Offset + delta.Y
-            )
+            Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                                      startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end)
-
     UserInputService.InputEnded:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1
-        or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
+        or inp.UserInputType == Enum.UserInputType.Touch then dragging = false end
     end)
 end
 
 local minimized = false
-local fullSize  = UDim2.new(0, 292, 0, 480)
-local miniSize  = UDim2.new(0, 292, 0, 52)
+local fullSize  = UDim2.new(0, 320, 0, 520)
+local miniSize  = UDim2.new(0, 320, 0, 52)
 MinBtn.MouseButton1Click:Connect(function()
     minimized = not minimized
     Main.Size = minimized and miniSize or fullSize
     MinBtn.Text = minimized and "+" or "–"
 end)
 
-local function setAll(state)
-    for i, f in ipairs(Filters) do
-        f.enabled = state
-        local tag = f.mode == "ring" and " [R]" or (f.mode == "direct" and " [D]" or " [A]")
-        buttons[i].Text = (state and "●  " or "○  ") .. f.name .. tag
-        buttons[i].BackgroundColor3 = state and THEME.greenDk or THEME.card
-        buttons[i].TextColor3 = state and Color3.fromRGB(230, 255, 240) or THEME.text
+-- ================================================================
+-- ESP SYSTEM
+-- ================================================================
+local function addESP(model)
+    if ESP[model] then return end
+    local hl = Instance.new("Highlight")
+    hl.Adornee = model
+    hl.FillColor = Color3.fromRGB(255, 60, 60)
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.55
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = model
+
+    local bill = Instance.new("BillboardGui")
+    bill.Size = UDim2.new(0, 130, 0, 42)
+    bill.StudsOffsetWorldSpace = Vector3.new(0, 3, 0)
+    bill.AlwaysOnTop = true
+    bill.Parent = model
+
+    local nm = Instance.new("TextLabel")
+    nm.Size = UDim2.new(1, 0, 0, 18)
+    nm.BackgroundTransparency = 1
+    nm.TextColor3 = Color3.white
+    nm.TextStrokeTransparency = 0
+    nm.Font = Enum.Font.GothamBold
+    nm.TextSize = 14
+    nm.Text = model.Name
+    nm.Parent = bill
+
+    local dist = Instance.new("TextLabel")
+    dist.Size = UDim2.new(1, 0, 0, 14)
+    dist.Position = UDim2.new(0, 0, 0, 18)
+    dist.BackgroundTransparency = 1
+    dist.TextColor3 = Color3.fromRGB(255, 220, 100)
+    dist.TextStrokeTransparency = 0
+    dist.Font = Enum.Font.Code
+    dist.TextSize = 12
+    dist.Text = ""
+    dist.Parent = bill
+
+    ESP[model] = {hl = hl, bill = bill, distLabel = dist}
+end
+
+local function removeESP(model)
+    local d = ESP[model]
+    if d then
+        if d.hl then d.hl:Destroy() end
+        if d.bill then d.bill:Destroy() end
+        ESP[model] = nil
     end
 end
-AllOn.MouseButton1Click:Connect(function() setAll(true) end)
-AllOff.MouseButton1Click:Connect(function() setAll(false) end)
-
-local function updateTpBtn()
-    local on = CONFIG.TELEPORT_ENABLED
-    TpBtn.Text = on and "TP: ON" or "TP: OFF"
-    TpBtn.BackgroundColor3 = on and THEME.accent or THEME.off
-    TpBtn.TextColor3 = on and Color3.fromRGB(10, 20, 30) or THEME.text
-end
-TpBtn.MouseButton1Click:Connect(function()
-    CONFIG.TELEPORT_ENABLED = not CONFIG.TELEPORT_ENABLED
-    updateTpBtn()
-end)
-updateTpBtn()
-
-local function updateRingBtn()
-    local on = CONFIG.RING_SYNC_ENABLED
-    RingBtn.Text = on and "RING: ON" or "RING: OFF"
-    RingBtn.BackgroundColor3 = on and THEME.greenDk or THEME.off
-end
-RingBtn.MouseButton1Click:Connect(function()
-    CONFIG.RING_SYNC_ENABLED = not CONFIG.RING_SYNC_ENABLED
-    updateRingBtn()
-end)
-updateRingBtn()
 
 -- ================================================================
--- UTIL
+-- MOB SCANNER
+-- ================================================================
+local function isMobName(name)
+    local low = string.lower(name)
+    for _, kw in ipairs(CONFIG.MOB_NAMES) do
+        if string.find(low, string.lower(kw), 1, true) then return true end
+    end
+    return false
+end
+
+local function isMob(model)
+    if not model or not model:IsA("Model") then return false end
+    if model == LocalPlayer.Character then return false end
+    if Players:GetPlayerFromCharacter(model) then return false end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return false end
+    if isMobName(model.Name) then return true end
+    return not Players:GetPlayerFromCharacter(model)
+end
+
+local function getHRP(mob)
+    return mob:FindFirstChild("HumanoidRootPart")
+        or mob.PrimaryPart
+        or mob:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function getMobList()
+    local list = {}
+    local char = LocalPlayer.Character
+    local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+    local myPos = hrp and hrp.Position or Vector3.new(0,0,0)
+    for _, obj in ipairs(workspace:GetChildren()) do
+        if isMob(obj) then
+            local mhrp = getHRP(obj)
+            if mhrp then
+                local d = (mhrp.Position - myPos).Magnitude
+                if d <= CONFIG.MOB_SCAN_RADIUS then
+                    table.insert(list, {model = obj, hrp = mhrp, dist = d, hum = obj:FindFirstChildOfClass("Humanoid")})
+                end
+            end
+        end
+    end
+    table.sort(list, function(a,b) return a.dist < b.dist end)
+    return list
+end
+
+-- ================================================================
+-- DIRECTIONAL ATTACK POSITION
+-- ================================================================
+local function getAttackCFrame(mobHRP, direction, offset)
+    local cf    = mobHRP.CFrame
+    local look  = cf.LookVector
+    local right = cf.RightVector
+    local up    = Vector3.new(0, 1, 0)
+    local base  = cf.Position
+
+    if direction == "Behind" then
+        return CFrame.new(base - look * offset + up * 1.5, base)
+    elseif direction == "Front" then
+        return CFrame.new(base + look * offset + up * 1.5, base)
+    elseif direction == "Top" then
+        return CFrame.new(base + up * offset, base)
+    elseif direction == "Bottom" then
+        return CFrame.new(base + look * 2 - up * 1, base)
+    elseif direction == "Left" then
+        return CFrame.new(base - right * offset + up * 1.5, base)
+    elseif direction == "Right" then
+        return CFrame.new(base + right * offset + up * 1.5, base)
+    end
+    return CFrame.new(base - look * offset + up * 1.5, base)
+end
+
+local function stopPhysics(hrp)
+    pcall(function()
+        hrp.AssemblyLinearVelocity  = Vector3.new(0, 0, 0)
+        hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+    end)
+end
+
+-- ================================================================
+-- MATCH & TARGET UTIL
 -- ================================================================
 local function nameMatches(name, keywords)
     local low = string.lower(name)
@@ -351,9 +731,7 @@ end
 
 local function isEnabledMatch(name)
     for _, f in ipairs(Filters) do
-        if f.enabled and nameMatches(name, f.keywords) then
-            return true
-        end
+        if f.enabled and nameMatches(name, f.keywords) then return true end
     end
     return false
 end
@@ -367,9 +745,7 @@ local function getTargetInfo(target)
     if target:IsA("BasePart") then
         return target.Position, math.max(target.Size.X, target.Size.Z) * 0.5
     end
-    local ok, cf, size = pcall(function()
-        return target:GetBoundingBox()
-    end)
+    local ok, cf, size = pcall(function() return target:GetBoundingBox() end)
     if ok and cf and size then
         return cf.Position, math.max(size.X, size.Z) * 0.5
     end
@@ -381,16 +757,14 @@ local function getTargetInfo(target)
     return pos, 3
 end
 
-local function findNearestTarget()
+local function findNearestResource()
     local mapH = workspace:FindFirstChild("MapHittables")
     if not mapH then return nil, math.huge, 0 end
     local char = LocalPlayer.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return nil, math.huge, 0 end
-
     local myPos = hrp.Position
     local best, bestDist, totalMatch = nil, CONFIG.MAX_DISTANCE, 0
-
     for _, obj in ipairs(mapH:GetChildren()) do
         if isEnabledMatch(obj.Name) then
             totalMatch += 1
@@ -398,21 +772,11 @@ local function findNearestTarget()
             local pos = getTargetInfo(hitTarget)
             if pos then
                 local d = (pos - myPos).Magnitude
-                if d < bestDist then
-                    best, bestDist = hitTarget, d
-                end
+                if d < bestDist then best, bestDist = hitTarget, d end
             end
         end
     end
     return best, bestDist, totalMatch
-end
-
-local function stopPhysics(hrp)
-    if not hrp then return end
-    pcall(function()
-        hrp.AssemblyLinearVelocity  = Vector3.new(0, 0, 0)
-        hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
-    end)
 end
 
 local function faceTarget(hrp, targetPos)
@@ -427,83 +791,37 @@ local function safeTeleportBeside(target, isRing)
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
     local hum  = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp or not target then return false end
-
     local targetPos, radius = getTargetInfo(target)
     if not targetPos then return false end
 
     local curDist = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z)
                   -  Vector3.new(targetPos.X, 0, targetPos.Z)).Magnitude
     if curDist <= CONFIG.TP_MIN_DIST_TO_TP then
-        faceTarget(hrp, targetPos)
-        return true
+        faceTarget(hrp, targetPos); return true
     end
 
     local dir = hrp.Position - targetPos
     dir = Vector3.new(dir.X, 0, dir.Z)
     if dir.Magnitude < 0.1 then dir = Vector3.new(0, 0, 1) end
     dir = dir.Unit
-
     local offset = isRing and CONFIG.TP_SIDE_OFFSET or CONFIG.TP_BUSH_OFFSET
     local candidate = targetPos + dir * (radius + offset)
 
     local rayParams = RaycastParams.new()
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances = {char}
-
     local origin = Vector3.new(candidate.X, targetPos.Y + 12, candidate.Z)
     local ray = workspace:Raycast(origin, Vector3.new(0, -40, 0), rayParams)
     if not ray then return false end
-
     local groundY = ray.Position.Y
-    if math.abs(groundY - hrp.Position.Y) > CONFIG.TP_MAX_DROP then
-        return false
-    end
-
+    if math.abs(groundY - hrp.Position.Y) > CONFIG.TP_MAX_DROP then return false end
     local standPos = Vector3.new(candidate.X, groundY + CONFIG.TP_GROUND_LIFT, candidate.Z)
-
     if hum then pcall(function() hum.PlatformStand = false end) end
     stopPhysics(hrp)
     hrp.CFrame = CFrame.lookAt(standPos, Vector3.new(targetPos.X, standPos.Y, targetPos.Z))
     stopPhysics(hrp)
     return true
 end
-
--- ================================================================
--- RING SCANNER (hanya info)
--- ================================================================
-local function findActiveRing()
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("BasePart") or obj:IsA("BillboardGui") or obj:IsA("ImageLabel") then
-            local low = string.lower(obj.Name)
-            for _, kw in ipairs(CONFIG.RING_NAMES) do
-                if string.find(low, string.lower(kw), 1, true) then
-                    return obj
-                end
-            end
-        end
-    end
-    return nil
-end
-
-ScanBtn.MouseButton1Click:Connect(function()
-    local ring = findActiveRing()
-    if ring then
-        print("[ZelQuarter SCAN] Ring:", ring:GetFullName())
-        Status.Text = "Ring: " .. ring.Name
-    else
-        print("[ZelQuarter SCAN] Ring tidak ketemu")
-        Status.Text = "Ring: tidak ketemu"
-    end
-end)
-
--- ================================================================
--- ATTACK LOGIC
--- ================================================================
-local farming    = false
-local lastAttack = 0
-local stepCycle  = 0
-local lastScan   = 0
-local attacking  = false
 
 local function fireStart(step)
     pcall(function()
@@ -525,10 +843,19 @@ local function fireHit(target)
     end)
 end
 
-local function doAttack(target)
+-- ================================================================
+-- ATTACK STATE
+-- ================================================================
+local farming      = false
+local lastAttack   = 0
+local stepCycle    = 0
+local attacking    = false
+local mobAttacking = false
+local lastMobAtk   = 0
+
+local function doResourceAttack(target)
     if attacking or not target then return end
     attacking = true
-
     task.spawn(function()
         local fullName = ((target.Parent and target.Parent.Name or "") .. " " .. target.Name)
         local ringMode = isRingTarget(fullName) and CONFIG.RING_SYNC_ENABLED
@@ -539,30 +866,59 @@ local function doAttack(target)
         end
 
         if ringMode then
-            -- POHON / BATU: pakai Start + tunggu Ring/Release + Hit
             if CONFIG.AUTO_START then
                 stepCycle = (stepCycle % 4) + 1
                 fireStart(stepCycle)
             end
             task.wait(CONFIG.RING_RELEASE_TIME + CONFIG.RING_EXTRA_DELAY)
         else
-            -- BUSH / FORAGE: langsung Hit tanpa Start dan tanpa nunggu ring
             task.wait(0.02)
         end
 
         local char = LocalPlayer.Character
         local hrp  = char and char:FindFirstChild("HumanoidRootPart")
-        local targetPos = getTargetInfo(target)
-        if hrp and targetPos then
-            faceTarget(hrp, targetPos)
-            stopPhysics(hrp)
-        end
-
+        local tp   = getTargetInfo(target)
+        if hrp and tp then faceTarget(hrp, tp); stopPhysics(hrp) end
         fireHit(target)
         attacking = false
     end)
 end
 
+local function doMobAttack(mobInfo)
+    if mobAttacking or not mobInfo then return end
+    mobAttacking = true
+    task.spawn(function()
+        local char = LocalPlayer.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        local hum  = char and char:FindFirstChildOfClass("Humanoid")
+        if not hrp then mobAttacking = false return end
+
+        if CONFIG.MOB_TELEPORT then
+            local attackCF = getAttackCFrame(mobInfo.hrp, CONFIG.MOB_DIRECTION, CONFIG.MOB_ATTACK_OFFSET)
+            if hum then pcall(function() hum.PlatformStand = false end) end
+            stopPhysics(hrp)
+            hrp.CFrame = attackCF
+            stopPhysics(hrp)
+            task.wait(0.05)
+        else
+            faceTarget(hrp, mobInfo.hrp.Position)
+        end
+
+        if CONFIG.AUTO_START then
+            stepCycle = (stepCycle % 4) + 1
+            fireStart(stepCycle)
+            task.wait(CONFIG.RING_RELEASE_TIME + CONFIG.RING_EXTRA_DELAY)
+        end
+
+        fireHit(mobInfo.hrp)
+        if mobInfo.model ~= mobInfo.hrp then fireHit(mobInfo.model) end
+        mobAttacking = false
+    end)
+end
+
+-- ================================================================
+-- TOGGLE FARM
+-- ================================================================
 ToggleBtn.MouseButton1Click:Connect(function()
     farming = not farming
     ToggleBtn.Text = farming and "■  STOP AUTO FARM" or "▶  START AUTO FARM"
@@ -571,42 +927,103 @@ ToggleBtn.MouseButton1Click:Connect(function()
     ToggleStroke.Color = farming and Color3.fromRGB(120, 255, 180) or THEME.accent
 end)
 
+-- ================================================================
+-- MAIN LOOP
+-- ================================================================
+local lastStatusUpdate = 0
+local lastESPUpdate    = 0
+local lastMobScan      = 0
+local cachedMobs       = {}
+
 RunService.Heartbeat:Connect(function()
-    if tick() - lastScan > 0.35 then
-        lastScan = tick()
-        local t, d, count = findNearestTarget()
-        local fullName = t and (((t.Parent and t.Parent.Name or "") .. " " .. t.Name)) or ""
-        local modeTxt = "—"
-        if t then
-            modeTxt = (isRingTarget(fullName) and CONFIG.RING_SYNC_ENABLED) and "RING" or "DIRECT"
-        end
-        Status.Text = string.format(
-            "🎯 %s | %s | 📏 %.0f | 🌿 %d",
-            t and (t.Parent and t.Parent.Name or t.Name) or "—",
-            modeTxt,
-            d ~= math.huge and d or 0,
-            count
-        )
-    end
+    local now = tick()
 
-    if not farming or attacking then return end
-    local interval = CONFIG.HIT_INTERVAL
-
-    -- Kalau target sekarang direct (bush), pakai interval lebih cepat
-    local target = findNearestTarget()
-    if target then
-        local fullName = ((target.Parent and target.Parent.Name or "") .. " " .. target.Name)
-        if not isRingTarget(fullName) then
-            interval = CONFIG.DIRECT_HIT_INTERVAL
+    -- ESP update
+    if now - lastESPUpdate > 0.35 then
+        lastESPUpdate = now
+        if CONFIG.MOB_ESP_ENABLED then
+            local list = getMobList()
+            cachedMobs = list
+            local seen = {}
+            for _, m in ipairs(list) do
+                seen[m.model] = true
+                addESP(m.model)
+                local data = ESP[m.model]
+                if data and data.distLabel then
+                    local hpTxt = m.hum and string.format(" | %.0fHP", m.hum.Health) or ""
+                    data.distLabel.Text = string.format("[%.0f]%s", m.dist, hpTxt)
+                end
+            end
+            for model in pairs(ESP) do
+                if not seen[model] then removeESP(model) end
+            end
+        else
+            cachedMobs = {}
         end
     end
 
-    if tick() - lastAttack < interval then return end
-    lastAttack = tick()
+    -- Status update
+    if now - lastStatusUpdate > 0.35 then
+        lastStatusUpdate = now
+        local activeNames = {}
+        for _, f in ipairs(Filters) do
+            if f.enabled then table.insert(activeNames, f.name) end
+        end
+        local filterStr = #activeNames > 0 and table.concat(activeNames, ", ") or "none"
 
-    if target then
-        doAttack(target)
+        if ActiveTab == "FARM" then
+            local t, d, count = findNearestResource()
+            Status.Text = string.format("🌿 %s | 📏 %.0f | %d node | %s",
+                t and (t.Parent and t.Parent.Name or t.Name) or "—",
+                d ~= math.huge and d or 0, count, filterStr)
+            if t then
+                local fullName = ((t.Parent and t.Parent.Name or "") .. " " .. t.Name)
+                local ringMode = isRingTarget(fullName) and CONFIG.RING_SYNC_ENABLED
+                MobInfoText.Text = "Mob terdeteksi: " .. #cachedMobs .. "\nMode: " .. (ringMode and "RING" or "DIRECT")
+            end
+        elseif ActiveTab == "MOB" then
+            local targetTxt = "—"
+            if cachedMobs[1] then
+                targetTxt = string.format("%s [%.0f]", cachedMobs[1].model.Name, cachedMobs[1].dist)
+            end
+            MobInfoText.Text = string.format(
+                "Mob terdeteksi: %d\nTarget: %s\nArah: %s | Offset: %d\nTP: %s | ESP: %s",
+                #cachedMobs, targetTxt, CONFIG.MOB_DIRECTION, CONFIG.MOB_ATTACK_OFFSET,
+                CONFIG.MOB_TELEPORT and "ON" or "OFF",
+                CONFIG.MOB_ESP_ENABLED and "ON" or "OFF"
+            )
+            Status.Text = string.format("🎯 MOB: %d terdeteksi | DIR: %s", #cachedMobs, CONFIG.MOB_DIRECTION)
+        else
+            Status.Text = string.format("⚙ FARM %.2fs | DIRECT %.2fs | MOB %.2fs",
+                CONFIG.HIT_INTERVAL, CONFIG.DIRECT_HIT_INTERVAL, CONFIG.MOB_ATTACK_INTERVAL)
+        end
+    end
+
+    -- Farm loop
+    if farming and not attacking then
+        local interval = CONFIG.HIT_INTERVAL
+        local target = findNearestResource()
+        if target then
+            local fullName = ((target.Parent and target.Parent.Name or "") .. " " .. target.Name)
+            if not isRingTarget(fullName) then interval = CONFIG.DIRECT_HIT_INTERVAL end
+        end
+        if now - lastAttack >= interval then
+            lastAttack = now
+            if target then doResourceAttack(target) end
+        end
+    end
+
+    -- Mob loop
+    if CONFIG.MOB_ATTACK_ENABLED and not mobAttacking then
+        if now - lastMobAtk >= CONFIG.MOB_ATTACK_INTERVAL then
+            lastMobAtk = now
+            if now - lastMobScan > 0.5 then
+                lastMobScan = now
+                cachedMobs = getMobList()
+            end
+            if cachedMobs[1] then doMobAttack(cachedMobs[1]) end
+        end
     end
 end)
 
-print("[ZelQuarter] AutoFarm Hub v5 (Ring vs Direct) Loaded ✅")
+print("[ZelQuarter] AutoFarm Hub v7 (Updated Filters) Loaded ✅")
