@@ -1,1 +1,367 @@
+--[[
+    ScriptMaster AutoFarm GUI
+    Delta Mobile Ready — Filter + Toggle On/Off
+    File yang dibutuhkan: MeleeStrikeRemote (Start + Hit)
+]]
 
+local Players           = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService        = game:GetService("RunService")
+local LocalPlayer       = Players.LocalPlayer
+
+local Remotes      = ReplicatedStorage:WaitForChild("Remotes")
+local MeleeRemote  = Remotes:WaitForChild("MeleeStrikeRemote")
+
+-- ================================================================
+-- CONFIG
+-- ================================================================
+local CONFIG = {
+    HIT_INTERVAL  = 0.30,   -- jeda antar hit (detik)
+    MAX_DISTANCE  = 60,     -- jangkauan pencarian target (studs)
+    AUTO_START    = true,   -- kirim "Start" sebelum "Hit" (lebih aman)
+    TELEPORT_HIT  = false,  -- teleport ke target sebelum hit (hati-hati)
+}
+
+-- ================================================================
+-- FILTER KATEGORI (kata kunci berdasarkan nama di MapHittables)
+-- ================================================================
+local Filters = {
+    { name = "Kayu / Tree",  keywords = {"Tree","Oak","Pine","Birch","Maple","Trunk"}, enabled = false },
+    { name = "Bush",         keywords = {"Bush"},                                       enabled = false },
+    { name = "Berry",        keywords = {"Berry"},                                      enabled = false },
+    { name = "Stone / Ore",  keywords = {"Stone","Rock","Ore","Copper","Iron","Gold","Coal","Silver"}, enabled = false },
+    { name = "Herbs",        keywords = {"Herb"},                                       enabled = false },
+    { name = "Fiber",        keywords = {"Fiber"},                                      enabled = false },
+    { name = "Apple",        keywords = {"Apple"},                                      enabled = false },
+    { name = "Mushroom",     keywords = {"Mushroom","Shroom"},                          enabled = false },
+    { name = "ALL (Semua)",  keywords = {"_"},   enabled = false, isAll = true },
+}
+
+-- ================================================================
+-- GUI
+-- ================================================================
+local function make(class, props)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    return o
+end
+
+local gui = make("ScreenGui", {
+    Name = "ScriptMasterFarm",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    Parent = LocalPlayer:WaitForChild("PlayerGui"),
+})
+
+local Main = make("Frame", {
+    Size = UDim2.new(0, 260, 0, 400),
+    Position = UDim2.new(0, 20, 0, 80),
+    BackgroundColor3 = Color3.fromRGB(28, 28, 38),
+    BorderSizePixel = 0,
+    Parent = gui,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = Main})
+make("UIStroke", {Color = Color3.fromRGB(70, 70, 90), Thickness = 1, Parent = Main})
+
+-- Title bar (draggable)
+local Title = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 32),
+    BackgroundColor3 = Color3.fromRGB(45, 45, 62),
+    BorderSizePixel = 0,
+    Parent = Main,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = Title})
+make("TextLabel", {
+    Size = UDim2.new(1, -40, 1, 0),
+    Position = UDim2.new(0, 12, 0, 0),
+    BackgroundTransparency = 1,
+    Text = "⚡ ScriptMaster AutoFarm",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = Title,
+})
+
+-- Minimize button
+local MinBtn = make("TextButton", {
+    Size = UDim2.new(0, 26, 0, 26),
+    Position = UDim2.new(1, -30, 0, 3),
+    BackgroundColor3 = Color3.fromRGB(80, 80, 100),
+    Text = "–",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Font = Enum.Font.GothamBold,
+    TextSize = 16,
+    AutoButtonColor = true,
+    Parent = Title,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = MinBtn})
+
+-- Toggle ALL / NONE buttons
+local AllOn = make("TextButton", {
+    Size = UDim2.new(0.5, -6, 0, 26),
+    Position = UDim2.new(0, 6, 0, 38),
+    BackgroundColor3 = Color3.fromRGB(35, 110, 60),
+    Text = "✔ PILIH SEMUA",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    Parent = Main,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = AllOn})
+
+local AllOff = make("TextButton", {
+    Size = UDim2.new(0.5, -6, 0, 26),
+    Position = UDim2.new(0.5, 0, 0, 38),
+    BackgroundColor3 = Color3.fromRGB(110, 40, 40),
+    Text = "✖ HAPUS SEMUA",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    Parent = Main,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = AllOff})
+
+-- Filter list
+local List = make("ScrollingFrame", {
+    Size = UDim2.new(1, -12, 1, -140),
+    Position = UDim2.new(0, 6, 0, 70),
+    BackgroundColor3 = Color3.fromRGB(22, 22, 30),
+    BorderSizePixel = 0,
+    ScrollBarThickness = 5,
+    CanvasSize = UDim2.new(0, 0, 0, #Filters * 32 + 8),
+    Parent = Main,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 6), Parent = List})
+
+local buttons = {}
+for i, f in ipairs(Filters) do
+    local btn = make("TextButton", {
+        Size = UDim2.new(1, -10, 0, 28),
+        Position = UDim2.new(0, 5, 0, (i - 1) * 32 + 4),
+        BackgroundColor3 = Color3.fromRGB(48, 48, 62),
+        Text = "○ " .. f.name,
+        TextColor3 = Color3.fromRGB(220, 220, 230),
+        Font = Enum.Font.Gotham,
+        TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = List,
+    })
+    make("UICorner", {CornerRadius = UDim.new(0, 5), Parent = btn})
+
+    btn.MouseButton1Click:Connect(function()
+        f.enabled = not f.enabled
+        btn.Text = (f.enabled and "● " or "○ ") .. f.name
+        btn.BackgroundColor3 = f.enabled
+            and Color3.fromRGB(35, 110, 60)
+            or  Color3.fromRGB(48, 48, 62)
+    end)
+    buttons[i] = btn
+end
+
+-- Status label
+local Status = make("TextLabel", {
+    Size = UDim2.new(1, -12, 0, 18),
+    Position = UDim2.new(0, 6, 1, -76),
+    BackgroundTransparency = 1,
+    Text = "Filter: none | Target: 0",
+    TextColor3 = Color3.fromRGB(180, 200, 255),
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Parent = Main,
+})
+
+-- Toggle ON/OFF button
+local ToggleBtn = make("TextButton", {
+    Size = UDim2.new(1, -12, 0, 44),
+    Position = UDim2.new(0, 6, 1, -52),
+    BackgroundColor3 = Color3.fromRGB(90, 90, 105),
+    Text = "AUTO FARM: OFF",
+    TextColor3 = Color3.fromRGB(255, 255, 255),
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    Parent = Main,
+})
+make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = ToggleBtn})
+
+-- ================================================================
+-- DRAG LOGIC
+-- ================================================================
+do
+    local dragging, startPos, startInput = false, nil, nil
+    Title.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging   = true
+            startInput = inp.Position
+            startPos   = Main.Position
+            inp.Changed:Connect(function()
+                if inp.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    Title.InputChanged:Connect(function(inp)
+        if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch) then
+            local delta = inp.Position - startInput
+            Main.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+-- Minimize toggle
+local minimized = false
+MinBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    Main.Size = minimized and UDim2.new(0, 260, 0, 32) or UDim2.new(0, 260, 0, 400)
+    MinBtn.Text = minimized and "+" or "–"
+end)
+
+-- Select all / clear
+AllOn.MouseButton1Click:Connect(function()
+    for i, f in ipairs(Filters) do
+        f.enabled = true
+        buttons[i].Text = "● " .. f.name
+        buttons[i].BackgroundColor3 = Color3.fromRGB(35, 110, 60)
+    end
+end)
+AllOff.MouseButton1Click:Connect(function()
+    for i, f in ipairs(Filters) do
+        f.enabled = false
+        buttons[i].Text = "○ " .. f.name
+        buttons[i].BackgroundColor3 = Color3.fromRGB(48, 48, 62)
+    end
+end)
+
+-- ================================================================
+-- FARM LOGIC
+-- ================================================================
+local farming      = false
+local lastHit      = 0
+local stepCycle    = 0
+local lastFound    = 0
+
+local function nameMatches(name, keywords)
+    local low = string.lower(name)
+    for _, kw in ipairs(keywords) do
+        if kw == "_" then return true end
+        if string.find(low, string.lower(kw), 1, true) then return true end
+    end
+    return false
+end
+
+local function isEnabledMatch(name)
+    for _, f in ipairs(Filters) do
+        if f.enabled and nameMatches(name, f.keywords) then
+            return true
+        end
+    end
+    return false
+end
+
+local function activeFilterNames()
+    local list = {}
+    for _, f in ipairs(Filters) do
+        if f.enabled then table.insert(list, f.name) end
+    end
+    return #list > 0 and table.concat(list, ",") or "none"
+end
+
+-- Cari target terdekat. Return: objectHit, distance
+local function findNearestTarget()
+    local mapH = workspace:FindFirstChild("MapHittables")
+    if not mapH then return nil, math.huge end
+    local char = LocalPlayer.Character
+    local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil, math.huge end
+    local myPos = hrp.Position
+
+    local best, bestDist = nil, CONFIG.MAX_DISTANCE
+    for _, obj in ipairs(mapH:GetChildren()) do
+        if isEnabledMatch(obj.Name) then
+            -- Kalau model punya StrikeTrunk, itu yang dikirim (persis kayak call #10)
+            local hitTarget = obj:FindFirstChild("StrikeTrunk") or obj
+            local pos
+            if hitTarget:IsA("BasePart") then
+                pos = hitTarget.Position
+            else
+                local pp = hitTarget.PrimaryPart or hitTarget:FindFirstChildWhichIsA("BasePart")
+                if pp then pos = pp.Position end
+            end
+            if pos then
+                local d = (pos - myPos).Magnitude
+                if d < bestDist then
+                    best, bestDist = hitTarget, d
+                end
+            end
+        end
+    end
+    return best, bestDist
+end
+
+local function fireAttack(target)
+    if not target then return end
+
+    if CONFIG.AUTO_START then
+        stepCycle = (stepCycle % 4) + 1
+        MeleeRemote:FireServer(table.unpack({
+            [1] = "Start",
+            [2] = "Sword",
+            [3] = { Release = 0.175, Step = stepCycle, Steps = 4 },
+        }))
+    end
+
+    MeleeRemote:FireServer(table.unpack({
+        [1] = "Hit",
+        [2] = { [1] = target },
+    }))
+
+    if CONFIG.TELEPORT_HIT then
+        local char = LocalPlayer.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and target:IsA("BasePart") then
+            hrp.CFrame = CFrame.new(target.Position + Vector3.new(0, 3, 0))
+        end
+    end
+end
+
+-- Toggle button
+ToggleBtn.MouseButton1Click:Connect(function()
+    farming = not farming
+    ToggleBtn.Text = "AUTO FARM: " .. (farming and "ON" or "OFF")
+    ToggleBtn.BackgroundColor3 = farming
+        and Color3.fromRGB(35, 130, 65)
+        or  Color3.fromRGB(90, 90, 105)
+end)
+
+-- Heartbeat loop
+RunService.Heartbeat:Connect(function()
+    -- Update status tiap ~0.4 detik
+    if tick() - lastFound > 0.4 then
+        lastFound = tick()
+        local t, d = findNearestTarget()
+        Status.Text = string.format(
+            "Filter: %s | Target: %s | Jarak: %.0f",
+            activeFilterNames(),
+            t and t.Parent.Name or "—",
+            d ~= math.huge and d or 0
+        )
+    end
+
+    if not farming then return end
+    if tick() - lastHit < CONFIG.HIT_INTERVAL then return end
+    lastHit = tick()
+
+    local target = findNearestTarget()
+    if target then
+        fireAttack(target)
+    end
+end)
+
+print("[ScriptMaster] AutoFarm GUI loaded ✅")
