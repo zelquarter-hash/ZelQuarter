@@ -1,13 +1,12 @@
 --[[
-    ⚡ ZelQuarter AutoFarm Hub v2
-    Delta Mobile Ready — Filter • Teleport • Toggle On/Off
+    ⚡ ZelQuarter AutoFarm Hub v3
+    Delta Mobile Ready — Filter • Teleport • Ring/Bullet Timing Sync
     Remote: Remotes.MeleeStrikeRemote (Start + Hit)
 ]]
 
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService        = game:GetService("RunService")
-local TweenService      = game:GetService("TweenService")
 local UserInputService  = game:GetService("UserInputService")
 local LocalPlayer       = Players.LocalPlayer
 
@@ -18,12 +17,22 @@ local MeleeRemote  = Remotes:WaitForChild("MeleeStrikeRemote")
 -- CONFIG
 -- ================================================================
 local CONFIG = {
-    HIT_INTERVAL      = 0.30,   -- jeda antar serangan (detik)
-    MAX_DISTANCE      = 120,    -- jangkauan scan target (studs)
-    AUTO_START        = true,   -- kirim "Start" sebelum "Hit"
-    TELEPORT_ENABLED  = true,   -- default teleport ON (bisa di-toggle di GUI)
-    TELEPORT_OFFSET_Y = 3.2,    -- ketinggian di atas target
-    TELEPORT_REPL_WAIT= 0.06,   -- jeda singkat biar posisi ke-replicate ke server sebelum Hit
+    HIT_INTERVAL       = 0.32,
+    MAX_DISTANCE       = 150,
+    AUTO_START         = true,
+    TELEPORT_ENABLED   = true,
+    TELEPORT_OFFSET_Y  = 2.8,
+    TELEPORT_REPL_WAIT = 0.05,
+
+    -- RING / BULLET SYNC
+    RING_SYNC_ENABLED  = true,
+    RING_RELEASE_TIME  = 0.175, -- default release window dari MeleeStrikeRemote
+    RING_EXTRA_DELAY   = 0.02,  -- delay tambahan sebelum Hit
+    RING_NAMES = {
+        "Ring","Circle","Bullet","Reticle","Aim","Indicator",
+        "Hitbox","Target","Timing","Pulse","Sphere","Orb"
+    },
+    DEBUG_SCAN = false, -- true kalau mau lihat nama object ring di console
 }
 
 -- ================================================================
@@ -42,7 +51,7 @@ local Filters = {
 }
 
 -- ================================================================
--- HELPER GUI
+-- THEME & HELPER GUI
 -- ================================================================
 local function make(class, props)
     local o = Instance.new(class)
@@ -56,7 +65,6 @@ local THEME = {
     panel    = Color3.fromRGB(20, 23, 36),
     card     = Color3.fromRGB(34, 38, 56),
     accent   = Color3.fromRGB(0, 195, 255),
-    purple   = Color3.fromRGB(130, 100, 255),
     green    = Color3.fromRGB(40, 165, 85),
     greenDk  = Color3.fromRGB(28, 120, 60),
     red      = Color3.fromRGB(180, 55, 65),
@@ -67,7 +75,7 @@ local THEME = {
 }
 
 -- ================================================================
--- BUILD GUI
+-- GUI
 -- ================================================================
 local gui = make("ScreenGui", {
     Name = "ZelQuarter_UI",
@@ -79,18 +87,15 @@ local gui = make("ScreenGui", {
 
 local Main = make("Frame", {
     Name = "Main",
-    Size = UDim2.new(0, 284, 0, 448),
-    Position = UDim2.new(0, 16, 0, 70),
+    Size = UDim2.new(0, 292, 0, 480),
+    Position = UDim2.new(0, 16, 0, 60),
     BackgroundColor3 = THEME.bg,
     BorderSizePixel = 0,
     Parent = gui,
 })
 make("UICorner", {CornerRadius = UDim.new(0, 14), Parent = Main})
 local MainStroke = make("UIStroke", {
-    Color = THEME.accent,
-    Thickness = 1.2,
-    Transparency = 0.25,
-    Parent = Main,
+    Color = THEME.accent, Thickness = 1.2, Transparency = 0.25, Parent = Main,
 })
 
 -- Header
@@ -101,7 +106,6 @@ local Title = make("Frame", {
     Parent = Main,
 })
 make("UICorner", {CornerRadius = UDim.new(0, 14), Parent = Title})
--- Tutup sudut bawah header biar rata
 make("Frame", {
     Size = UDim2.new(1, 0, 0, 14),
     Position = UDim2.new(0, 0, 1, -14),
@@ -114,7 +118,7 @@ make("TextLabel", {
     Size = UDim2.new(1, -46, 0, 26),
     Position = UDim2.new(0, 14, 0, 6),
     BackgroundTransparency = 1,
-    Text = "⚡ ZelQuarter",
+    Text = "⚡ ZelQuarter v3",
     TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
     TextSize = 17,
@@ -125,7 +129,7 @@ make("TextLabel", {
     Size = UDim2.new(1, -46, 0, 16),
     Position = UDim2.new(0, 14, 0, 30),
     BackgroundTransparency = 1,
-    Text = "Auto Farm & Teleport Hub",
+    Text = "Auto Farm • TP • Ring / Bullet Sync",
     TextColor3 = THEME.subtext,
     Font = Enum.Font.Gotham,
     TextSize = 10,
@@ -133,7 +137,6 @@ make("TextLabel", {
     Parent = Title,
 })
 
--- Minimize button
 local MinBtn = make("TextButton", {
     Size = UDim2.new(0, 28, 0, 28),
     Position = UDim2.new(1, -36, 0, 12),
@@ -142,15 +145,20 @@ local MinBtn = make("TextButton", {
     TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
     TextSize = 16,
-    AutoButtonColor = true,
     Parent = Title,
 })
 make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = MinBtn})
 
--- Baris tombol cepat: ALL ON | ALL OFF | TP ON
-local QuickBar = make("Frame", {
+-- Quick buttons (2 baris)
+local QuickBar1 = make("Frame", {
     Size = UDim2.new(1, -20, 0, 28),
-    Position = UDim2.new(0, 10, 0, 62),
+    Position = UDim2.new(0, 10, 0, 60),
+    BackgroundTransparency = 1,
+    Parent = Main,
+})
+local QuickBar2 = make("Frame", {
+    Size = UDim2.new(1, -20, 0, 28),
+    Position = UDim2.new(0, 10, 0, 92),
     BackgroundTransparency = 1,
     Parent = Main,
 })
@@ -164,22 +172,24 @@ local function quickBtn(text, posX, sizeX, color, parent)
         TextColor3 = THEME.text,
         Font = Enum.Font.GothamBold,
         TextSize = 10,
-        AutoButtonColor = true,
         Parent = parent,
     })
     make("UICorner", {CornerRadius = UDim.new(0, 7), Parent = b})
     return b
 end
 
-local AllOn   = quickBtn("✔ ALL ON",  0,    0.34, THEME.greenDk, QuickBar)
-local AllOff  = quickBtn("✖ CLEAR",   0.34, 0.30, THEME.red, QuickBar)
-local TpBtn   = quickBtn("TP: ON",    0.64, 0.36, THEME.accent, QuickBar)
+local AllOn  = quickBtn("✔ ALL ON",  0,    0.34, THEME.greenDk, QuickBar1)
+local AllOff = quickBtn("✖ CLEAR",   0.34, 0.30, THEME.red,     QuickBar1)
+local TpBtn  = quickBtn("TP: ON",    0.64, 0.36, THEME.accent,  QuickBar1)
 TpBtn.TextColor3 = Color3.fromRGB(10, 20, 30)
+
+local RingBtn = quickBtn("RING SYNC: ON", 0, 0.64, THEME.greenDk, QuickBar2)
+local ScanBtn = quickBtn("SCAN RING",     0.64, 0.36, THEME.amber, QuickBar2)
 
 -- Filter list
 local List = make("ScrollingFrame", {
-    Size = UDim2.new(1, -20, 1, -196),
-    Position = UDim2.new(0, 10, 0, 98),
+    Size = UDim2.new(1, -20, 1, -228),
+    Position = UDim2.new(0, 10, 0, 128),
     BackgroundColor3 = THEME.panel,
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
@@ -200,7 +210,6 @@ for i, f in ipairs(Filters) do
         Font = Enum.Font.GothamMedium,
         TextSize = 12,
         TextXAlignment = Enum.TextXAlignment.Left,
-        AutoButtonColor = false,
         Parent = List,
     })
     make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = btn})
@@ -215,43 +224,40 @@ for i, f in ipairs(Filters) do
     buttons[i] = btn
 end
 
--- Status panel
+-- Status
 local Status = make("TextLabel", {
-    Size = UDim2.new(1, -20, 0, 38),
-    Position = UDim2.new(0, 10, 1, -96),
+    Size = UDim2.new(1, -20, 0, 42),
+    Position = UDim2.new(0, 10, 1, -104),
     BackgroundColor3 = THEME.panel,
-    Text = "Target: —  |  Jarak: 0  |  Node: 0",
+    Text = "Target: — | Jarak: 0 | Ring: —",
     TextColor3 = THEME.subtext,
     Font = Enum.Font.GothamMedium,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Left,
+    TextWrapped = true,
     Parent = Main,
 })
 make("UICorner", {CornerRadius = UDim.new(0, 8), Parent = Status})
-make("UIPadding", {PaddingLeft = UDim.new(0, 10), Parent = Status})
+make("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 6), Parent = Status})
 
--- Tombol utama Farm
+-- Main Toggle
 local ToggleBtn = make("TextButton", {
     Size = UDim2.new(1, -20, 0, 46),
-    Position = UDim2.new(0, 10, 1, -52),
+    Position = UDim2.new(0, 10, 1, -54),
     BackgroundColor3 = THEME.off,
     Text = "▶  START AUTO FARM",
     TextColor3 = THEME.text,
     Font = Enum.Font.GothamBold,
     TextSize = 13,
-    AutoButtonColor = true,
     Parent = Main,
 })
 make("UICorner", {CornerRadius = UDim.new(0, 10), Parent = ToggleBtn})
 local ToggleStroke = make("UIStroke", {
-    Color = THEME.accent,
-    Thickness = 1,
-    Transparency = 0.6,
-    Parent = ToggleBtn,
+    Color = THEME.accent, Thickness = 1, Transparency = 0.6, Parent = ToggleBtn,
 })
 
 -- ================================================================
--- DRAG LOGIC (Mobile & PC smooth)
+-- DRAG LOGIC
 -- ================================================================
 do
     local dragging = false
@@ -260,9 +266,9 @@ do
     Title.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1
         or inp.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
+            dragging  = true
             dragStart = inp.Position
-            startPos = Main.Position
+            startPos  = Main.Position
         end
     end)
 
@@ -286,17 +292,16 @@ do
     end)
 end
 
--- Minimize
 local minimized = false
-local fullSize  = UDim2.new(0, 284, 0, 448)
-local miniSize  = UDim2.new(0, 284, 0, 52)
+local fullSize  = UDim2.new(0, 292, 0, 480)
+local miniSize  = UDim2.new(0, 292, 0, 52)
 MinBtn.MouseButton1Click:Connect(function()
     minimized = not minimized
     Main.Size = minimized and miniSize or fullSize
     MinBtn.Text = minimized and "+" or "–"
 end)
 
--- Quick buttons
+-- Quick toggles
 local function setAll(state)
     for i, f in ipairs(Filters) do
         f.enabled = state
@@ -308,7 +313,6 @@ end
 AllOn.MouseButton1Click:Connect(function() setAll(true) end)
 AllOff.MouseButton1Click:Connect(function() setAll(false) end)
 
--- Toggle Teleport
 local function updateTpBtn()
     local on = CONFIG.TELEPORT_ENABLED
     TpBtn.Text = on and "TP: ON" or "TP: OFF"
@@ -321,8 +325,73 @@ TpBtn.MouseButton1Click:Connect(function()
 end)
 updateTpBtn()
 
+local function updateRingBtn()
+    local on = CONFIG.RING_SYNC_ENABLED
+    RingBtn.Text = on and "RING SYNC: ON" or "RING SYNC: OFF"
+    RingBtn.BackgroundColor3 = on and THEME.greenDk or THEME.off
+end
+RingBtn.MouseButton1Click:Connect(function()
+    CONFIG.RING_SYNC_ENABLED = not CONFIG.RING_SYNC_ENABLED
+    updateRingBtn()
+end)
+updateRingBtn()
+
 -- ================================================================
--- FARM & TELEPORT LOGIC
+-- RING / BULLET SCANNER + SYNC
+-- ================================================================
+local function matchesRingName(name)
+    local low = string.lower(name)
+    for _, kw in ipairs(CONFIG.RING_NAMES) do
+        if string.find(low, string.lower(kw), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function findActiveRing()
+    -- 1) Scan Workspace
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") or obj:IsA("BillboardGui") or obj:IsA("ImageLabel") or obj:IsA("Frame") then
+            if matchesRingName(obj.Name) then
+                if obj:IsA("BasePart") then
+                    return obj, obj.Position, "Workspace"
+                else
+                    -- GUI indicator, coba ambil posisi parent part / adornee
+                    local ad = obj.Adornee or obj.Parent
+                    if ad and ad:IsA("BasePart") then
+                        return obj, ad.Position, "GUI"
+                    end
+                end
+            end
+        end
+    end
+    -- 2) Scan PlayerGui
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then
+        for _, obj in ipairs(pg:GetDescendants()) do
+            if matchesRingName(obj.Name) then
+                return obj, nil, "PlayerGui"
+            end
+        end
+    end
+    return nil, nil, "—"
+end
+
+ScanBtn.MouseButton1Click:Connect(function()
+    local ring, pos, loc = findActiveRing()
+    if ring then
+        print("[ZelQuarter SCAN] Ketemu ring:", ring:GetFullName(), "| Lokasi:", loc,
+              "| Posisi:", pos and tostring(pos) or "GUI")
+        Status.Text = "Ring: " .. ring.Name .. " (" .. loc .. ")"
+    else
+        print("[ZelQuarter SCAN] Ring tidak ketemu — coba Start dulu lalu scan lagi.")
+        Status.Text = "Ring: tidak ketemu"
+    end
+end)
+
+-- ================================================================
+-- TARGET LOGIC
 -- ================================================================
 local farming    = false
 local lastAttack = 0
@@ -348,20 +417,11 @@ local function isEnabledMatch(name)
     return false
 end
 
-local function activeFilterNames()
-    local list = {}
-    for _, f in ipairs(Filters) do
-        if f.enabled then table.insert(list, f.name) end
-    end
-    return #list > 0 and table.concat(list, ", ") or "none"
-end
-
 local function getPartPosition(obj)
     if not obj then return nil end
     if obj:IsA("BasePart") then return obj.Position end
     local pp = obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
     if pp then return pp.Position end
-    -- Coba cari descendant BasePart lain (misal StrikeTrunk)
     for _, d in ipairs(obj:GetDescendants()) do
         if d:IsA("BasePart") then return d.Position end
     end
@@ -371,11 +431,9 @@ end
 local function findNearestTarget()
     local mapH = workspace:FindFirstChild("MapHittables")
     if not mapH then return nil, math.huge, 0 end
-
     local char = LocalPlayer.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return nil, math.huge, 0 end
-
     local myPos = hrp.Position
     local best, bestDist, totalMatch = nil, CONFIG.MAX_DISTANCE, 0
 
@@ -395,37 +453,33 @@ local function findNearestTarget()
     return best, bestDist, totalMatch
 end
 
-local function teleportToTarget(target)
+local function teleportToTarget(target, ringPos)
     local char = LocalPlayer.Character
     local hrp  = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp or not target then return false end
 
-    local pos = getPartPosition(target)
+    local pos = ringPos or getPartPosition(target)
     if not pos then return false end
 
-    -- Hentikan momentum biar nggak melayang/mental
     pcall(function()
         hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
     end)
-    -- Loncat ke atas target
     hrp.CFrame = CFrame.new(pos + Vector3.new(0, CONFIG.TELEPORT_OFFSET_Y, 0), pos)
     return true
 end
 
-local function fireMelee(target)
+local function fireStart(step)
+    pcall(function()
+        MeleeRemote:FireServer(table.unpack({
+            [1] = "Start",
+            [2] = "Sword",
+            [3] = { Release = CONFIG.RING_RELEASE_TIME, Step = step, Steps = 4 },
+        }))
+    end)
+end
+
+local function fireHit(target)
     if not target then return end
-
-    if CONFIG.AUTO_START then
-        stepCycle = (stepCycle % 4) + 1
-        pcall(function()
-            MeleeRemote:FireServer(table.unpack({
-                [1] = "Start",
-                [2] = "Sword",
-                [3] = { Release = 0.175, Step = stepCycle, Steps = 4 },
-            }))
-        end)
-    end
-
     pcall(function()
         MeleeRemote:FireServer(table.unpack({
             [1] = "Hit",
@@ -439,16 +493,51 @@ local function doAttack(target)
     attacking = true
 
     task.spawn(function()
+        local ring, ringPos, loc = nil, nil, "—"
+
+        -- 1) Teleport dulu kalau aktif
         if CONFIG.TELEPORT_ENABLED then
-            teleportToTarget(target)
+            teleportToTarget(target, nil)
             task.wait(CONFIG.TELEPORT_REPL_WAIT)
         end
-        fireMelee(target)
+
+        -- 2) Start + sync ring
+        if CONFIG.AUTO_START then
+            stepCycle = (stepCycle % 4) + 1
+            fireStart(stepCycle)
+        end
+
+        if CONFIG.RING_SYNC_ENABLED then
+            -- Tunggu beberapa frame biar ring muncul
+            local t0 = tick()
+            while tick() - t0 < 0.08 do
+                ring, ringPos, loc = findActiveRing()
+                if ring then break end
+                task.wait()
+            end
+
+            if ring and CONFIG.TELEPORT_ENABLED and ringPos then
+                teleportToTarget(target, ringPos)
+            end
+
+            -- Tunggu release timing (default 0.175s) + extra delay
+            task.wait(CONFIG.RING_RELEASE_TIME + CONFIG.RING_EXTRA_DELAY)
+        else
+            task.wait(0.03)
+        end
+
+        -- 3) Hit
+        fireHit(target)
+
+        if CONFIG.DEBUG_SCAN then
+            print("[ZelQuarter] Hit target:", target:GetFullName(),
+                  "| Ring:", ring and ring:GetFullName() or "none")
+        end
+
         attacking = false
     end)
 end
 
--- Toggle utama
 ToggleBtn.MouseButton1Click:Connect(function()
     farming = not farming
     ToggleBtn.Text = farming and "■  STOP AUTO FARM" or "▶  START AUTO FARM"
@@ -459,16 +548,16 @@ end)
 
 -- Main loop
 RunService.Heartbeat:Connect(function()
-    -- Update status ~3x per detik
     if tick() - lastScan > 0.35 then
         lastScan = tick()
         local t, d, count = findNearestTarget()
+        local ring, _, loc = findActiveRing()
         Status.Text = string.format(
-            "🎯 %s  |  📏 %.0f  |  🌿 %d node  |  %s",
+            "🎯 %s | 📏 %.0f | 🌿 %d | Ring: %s",
             t and (t.Parent and t.Parent.Name or t.Name) or "—",
             d ~= math.huge and d or 0,
             count,
-            CONFIG.TELEPORT_ENABLED and "TP ON" or "TP OFF"
+            ring and (ring.Name .. " (" .. loc .. ")") or "—"
         )
     end
 
@@ -482,4 +571,4 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
-print("[ZelQuarter] AutoFarm Hub v2 Loaded ✅")
+print("[ZelQuarter] AutoFarm Hub v3 (Ring Sync) Loaded ✅")
